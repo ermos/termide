@@ -38,6 +38,7 @@ type Window interface {
 	Invalidate()
 	ToggleFullscreen()
 	Close()
+	OverTitleBar(over bool) // over a part that moves the window
 }
 
 type UI struct {
@@ -199,7 +200,9 @@ func (u *UI) Frame(gtx layout.Context) {
 // dragArea lets the window move with the empty part of the top bar.
 func (u *UI) dragArea() {
 	bar := rect{Max: image.Pt(u.size.X, u.dp(barHeight))}
-	if u.overlay != nil || !u.mouse.In(bar) || u.hover != "" {
+	over := u.overlay == nil && u.mouse.In(bar) && u.hover == ""
+	u.win.OverTitleBar(over)
+	if !over {
 		return
 	}
 	defer clip.Rect(bar).Push(u.ops).Pop()

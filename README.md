@@ -30,7 +30,8 @@ A tab holds tiles, floating windows and a shelf.
 | ⌥⌘ arrows, ⌥⇧⌘ arrows | Move the focus, move the window |
 | ⌥⌘I | Type in every terminal of the tab |
 
-Drag a floating window by its header and resize it by its edges.
+Double click the empty part of the top bar to zoom the application, and drag it to
+move it. Drag a floating window by its header and resize it by its edges.
 
 ## Saved tabs
 

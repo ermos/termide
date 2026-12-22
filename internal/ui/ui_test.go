@@ -24,9 +24,10 @@ import (
 
 type fakeWindow struct{ closed bool }
 
-func (*fakeWindow) Invalidate()       {}
-func (*fakeWindow) ToggleFullscreen() {}
-func (w *fakeWindow) Close()          { w.closed = true }
+func (*fakeWindow) Invalidate()         {}
+func (*fakeWindow) ToggleFullscreen()   {}
+func (w *fakeWindow) OverTitleBar(bool) {}
+func (w *fakeWindow) Close()            { w.closed = true }
 
 // driver uses the interface like a person would, without a window. It holds the
 // lock of core except during its steps, so that tests can look at the state.
