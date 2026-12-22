@@ -2,6 +2,7 @@ package core
 
 import (
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +16,10 @@ func newCore(t *testing.T) *Core {
 	t.Helper()
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	t.Setenv("HOME", home)
+	// A shell that writes its history while it ends would disturb TempDir.
+	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte("unset HISTFILE\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	c, err := New(filepath.Join(home, ".termide"), home, "/usr/bin/true")
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +47,9 @@ func TestLayout(t *testing.T) {
 	n.Split("a", Row, "b")
 	n.Split("b", Col, "c")
 	n.Split("a", Row, "d") // a d | b / c
-	rects, dividers := n.Layout(Rect{0, 0, 1, 1})
+	all := Rect{0, 0, 1, 1}
+	l := n.Layout(all, Size{})
+	rects, dividers := l.Rects, l.Dividers
 	if rects["a"].W != 0.25 || rects["d"].X != 0.25 || rects["c"] != (Rect{0.5, 0.5, 0.5, 0.5}) || len(dividers) != 3 {
 		t.Fatalf("%+v %+v", rects, dividers)
 	}
@@ -56,8 +63,23 @@ func TestLayout(t *testing.T) {
 		}
 	}
 	dividers[0].Move(0.4)
-	if rects, _ = n.Layout(Rect{0, 0, 1, 1}); math.Abs(float64(rects["a"].W-0.4)) > 1e-5 || math.Abs(float64(rects["b"].X-0.5)) > 1e-5 {
+	if rects = n.Layout(all, Size{}).Rects; math.Abs(float64(rects["a"].W-0.4)) > 1e-5 || math.Abs(float64(rects["b"].X-0.5)) > 1e-5 {
 		t.Errorf("after moving a divider: %+v", rects)
+	}
+	// Folded tiles keep a fixed size, and dragging works across them.
+	n.Weights = []float32{1, 1, 2} // a d | b / c
+	n.find("d").Folded, n.find("b").Folded = true, true
+	l = n.Layout(all, Size{W: 0.1, H: 0.2})
+	near := func(got, want float32) bool { return math.Abs(float64(got-want)) < 1e-5 }
+	if !near(l.Rects["d"].W, 0.1) || !near(l.Rects["a"].W, 0.3) || !near(l.Rects["b"].H, 0.2) || !near(l.Rects["c"].H, 0.8) {
+		t.Errorf("folded: %+v", l.Rects)
+	}
+	if l.Folded["d"] != Row || l.Folded["b"] != Col || len(l.Dividers) != 1 {
+		t.Fatalf("folded: %+v", l)
+	}
+	l.Dividers[0].Move(0.5)
+	if l = n.Layout(all, Size{W: 0.1, H: 0.2}); !near(l.Rects["a"].W, 0.5) || !near(l.Rects["d"].X, 0.5) {
+		t.Errorf("after moving a divider next to a folded tile: %+v", l.Rects)
 	}
 	n = n.Remove("b")
 	if got := strings.Join(n.Panes(), ""); got != "adc" || len(n.Kids) != 3 {
@@ -192,6 +214,7 @@ func TestRestore(t *testing.T) {
 	c.Split(Row, "", "").Owner = first.ID
 	c.OpenFile(c.Tab(), File{Path: "/etc/hosts"})
 	c.Shelve(c.Split(Row, "", "").ID)
+	c.Collapse(first.ID)
 	c.Save()
 	c.Unlock()
 
@@ -201,11 +224,63 @@ func TestRestore(t *testing.T) {
 	}
 	t.Cleanup(d.terms.CloseAll)
 	d.Lock()
-	if !d.restore() || len(d.Tabs) != 1 || len(d.Panes) != 2 {
+	if !d.restore() || len(d.Tabs) != 1 || len(d.Panes) != 3 || !d.Tab().Root.find(first.ID).Folded {
 		t.Fatalf("restored %+v", d.Panes)
 	}
 	d.Unlock()
 	eventually(t, d, "the resume command to be typed", func() bool {
 		return strings.Contains(d.Panes[first.ID].Screen.Tail(5), "echo resumed")
 	})
+}
+
+func TestSavedTab(t *testing.T) {
+	c := newCore(t)
+	c.Lock()
+	c.OpenTab(c.Home, "")
+	left := c.OpenTab(c.Home, "echo kept-$((40+2))\r")
+	right := c.Split(Row, "/usr", "")
+	tab := c.Tab()
+	c.SaveTab(tab, "work")
+	c.Unlock()
+	eventually(t, c, "the output", func() bool { return strings.Contains(left.Screen.Tail(5), "\nkept-42") })
+
+	c.Lock()
+	c.Collapse(right.ID)
+	c.CloseTab(tab)
+	if len(c.Tabs) != 1 || len(c.Parked) != 1 || c.Panes[left.ID] != nil {
+		t.Fatalf("closing: %d tabs, %d saved", len(c.Tabs), len(c.Parked))
+	}
+	c.Save()
+	c.Unlock()
+
+	d, err := New(c.dataDir, c.Home, "/usr/bin/true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.terms.CloseAll)
+	d.Config.Shell = "/bin/zsh"
+	d.Lock()
+	defer d.Unlock()
+	if !d.restore() || len(d.Parked) != 1 {
+		t.Fatal("the saved tab did not survive a restart")
+	}
+	d.OpenSaved(d.Parked[0])
+	got := d.Tab()
+	if got.Name != "work" || !got.Saved || len(d.Parked) != 0 || !got.Root.find(right.ID).Folded || d.Panes[right.ID].CWD != "/usr" {
+		t.Errorf("opened %+v", got)
+	}
+	if text := d.Panes[left.ID].Screen.Tail(50); !strings.Contains(text, "\nkept-42") {
+		t.Errorf("the text is gone: %q", text)
+	}
+
+	// Closing the windows one by one keeps the tab too, until it is forgotten.
+	d.Close(right.ID)
+	d.Close(left.ID)
+	if len(d.Parked) != 1 || d.Store.LoadOutput(left.ID) == "" {
+		t.Fatal("lost with its last window")
+	}
+	d.Forget(d.Parked[0])
+	if len(d.Parked) != 0 || d.Store.LoadOutput(left.ID) != "" {
+		t.Error("forgetting must delete the text")
+	}
 }

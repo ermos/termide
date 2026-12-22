@@ -35,6 +35,9 @@ func init() {
 		{"Send the window to the shelf", "cmd+m", onTab(func(u *UI, t *core.Tab) { u.core.Shelve(t.Focus) })},
 		{"Bring back the last window from the shelf", "cmd+u", onTab(func(u *UI, _ *core.Tab) { u.core.Unshelve() })},
 		{"Maximize the window", "shift+cmd+enter", (*UI).toggleZoom},
+		{"Collapse the window", "alt+cmd+m", onTab(func(u *UI, t *core.Tab) { u.collapse(t.Focus) })},
+		{"Collapse the other windows", "", onTab(func(u *UI, t *core.Tab) { u.core.CollapseOthers(t.Focus) })},
+		{"Expand every window", "alt+shift+cmd+m", onTab(func(_ *UI, t *core.Tab) { t.ExpandAll() })},
 
 		{"New agent…", "shift+cmd+a", (*UI).newAgent},
 		{"Go to the next agent that needs you", "cmd+j", func(u *UI) {
@@ -69,6 +72,8 @@ func init() {
 		{"Next tab", "ctrl+tab", func(u *UI) { u.input = nil; u.core.CycleTab(1) }},
 		{"Previous tab", "ctrl+shift+tab", func(u *UI) { u.input = nil; u.core.CycleTab(-1) }},
 		{"Rename the tab…", "", (*UI).renameTab},
+		{"Save the tab…", "alt+cmd+s", (*UI).saveTab},
+		{"Open a saved tab…", "shift+cmd+t", (*UI).openSaved},
 		{"Type in every terminal of the tab", "alt+cmd+i", func(u *UI) { u.broadcast = !u.broadcast }},
 
 		{"Find", "cmd+f", (*UI).openFind},

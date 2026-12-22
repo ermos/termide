@@ -24,11 +24,25 @@ A tab holds tiles, floating windows and a shelf.
 | ⌘G | Turn a tile into a floating window and back |
 | ⌘M, ⌘U | Send a window to the shelf, bring the last one back. It keeps running, point at its chip to see it |
 | ⇧⌘↩ | Maximize |
+| ⌥⌘M | Collapse a tile to its title, which gives its room to the others. Click it to open it again |
+| ⌥⇧⌘M | Expand every tile |
 | ⌘T, ⌘D, ⇧⌘D, ⌘W | New tab, split right, split down, close |
 | ⌥⌘ arrows, ⌥⇧⌘ arrows | Move the focus, move the window |
 | ⌥⌘I | Type in every terminal of the tab |
 
 Drag a floating window by its header and resize it by its edges.
+
+## Saved tabs
+
+| Keys | Action |
+| --- | --- |
+| ⌥⌘S | Name the tab and save it |
+| ⇧⌘T | Open a saved tab |
+
+A saved tab has a bookmark and stays up to date on its own. Close it and open it
+later, even after a restart: its layout, folders, open files, Claude sessions and
+the text of its terminals come back. Programs are not started again. Tabs that
+are open when Termide quits come back the same way without being saved.
 
 ## Agents
 
@@ -94,6 +108,11 @@ Inside a Termide terminal, `termide open main.go:42` opens a file in the editor 
 command offered by the New agent dialog; one is created per `~/.claude-*`
 configuration directory. `resumeAgents: true` resumes sessions without waiting
 for Enter.
+
+The last 2000 lines of each terminal are kept in `~/.termide/output`, readable by
+your user only, until its window is closed or its saved tab forgotten. This
+includes any secret printed there. `restoreOutput: false` turns it off and deletes
+them.
 
 ## How it works
 

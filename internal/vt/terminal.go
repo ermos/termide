@@ -83,6 +83,8 @@ type Terminal struct {
 	syncSince  time.Time
 	command    Command
 	startMarks bool
+	atPrompt   bool // the shell waits for a command
+	prompt     int  // absolute line of its prompt
 	background [3]uint8
 	foreground [3]uint8
 }
@@ -811,6 +813,9 @@ func (t *Terminal) Resize(cols, rows int) {
 		}
 		if i := t.command.end + 1 - t.trimmed; i >= 0 && i < len(moved) {
 			t.command.end = t.trimmed + moved[i] - 1
+		}
+		if i := t.prompt - t.trimmed; i >= 0 && i < len(moved) {
+			t.prompt = t.trimmed + moved[i]
 		}
 	}
 	// Blank lines below the cursor are dropped first when the screen shrinks.

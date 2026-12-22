@@ -85,6 +85,14 @@ func (d *driver) sleep(t time.Duration) {
 	time.Sleep(t)
 }
 
+// settle lets animations end.
+func (d *driver) settle() {
+	for range 30 {
+		d.sleep(15 * time.Millisecond)
+		d.step()
+	}
+}
+
 func (d *driver) step(events ...event.Event) {
 	d.core.Unlock()
 	defer d.core.Lock()
@@ -373,4 +381,53 @@ func TestEditor(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != "theirs\n" {
 		t.Errorf("overwrote a change made by someone else: %q", got)
 	}
+}
+
+func TestCollapseAndSavedTabs(t *testing.T) {
+	d := newDriver(t, "")
+	first := d.focused()
+	d.press("cmd+d")
+	right := d.focused()
+	right.Name = "dev server"
+	d.press("shift+cmd+d")
+	d.settle()
+	cols := first.Screen.View(0, nil).Cols
+
+	d.press("alt+cmd+m")
+	d.settle()
+	d.shot("7-stacked")
+	d.press("alt+cmd+m")
+	if d.focused() != first {
+		t.Fatalf("focus went to %+v", d.focused())
+	}
+	d.press("alt+cmd+m") // the last open tile stays
+	d.settle()
+	d.shot("7-collapsed")
+	if first.Screen.View(0, nil).Cols < cols*3/2 {
+		t.Error("collapsing did not give room to the others")
+	}
+	d.click("fold:" + right.ID)
+	if d.focused() != right {
+		t.Error("a click must open a collapsed window")
+	}
+	d.settle()
+	d.shot("8-expanded")
+
+	d.press("alt+cmd+s")
+	d.enter("work")
+	d.enter("echo hello")
+	d.wait("the output", func() bool { return strings.Contains(right.Screen.Tail(3), "\nhello") })
+	d.press("shift+cmd+w")
+	if len(d.core.Parked) != 1 || len(d.core.Tabs) != 1 || d.core.Tab().Saved {
+		t.Fatalf("%d saved tabs", len(d.core.Parked))
+	}
+	d.press("shift+cmd+t")
+	d.mouseAt(pointer.Move, middle(d.area("palette:0")), 0, 0)
+	d.shot("9-saved")
+	d.press("enter")
+	if tab := d.core.Tab(); tab.Name != "work" || len(tab.Root.Panes()) != 3 || d.focused().ID != right.ID {
+		t.Errorf("opened %+v", tab)
+	}
+	d.settle()
+	d.shot("10-reopened")
 }

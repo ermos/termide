@@ -75,11 +75,12 @@ func (t *Terminal) mark(arg string) {
 	abs := t.trimmed + len(t.history) + t.cur.y
 	switch kind {
 	case "A":
+		t.atPrompt, t.prompt = true, abs
 		if t.ev.Prompt != nil {
 			t.ev.Prompt()
 		}
 	case "C":
-		t.startMarks = true
+		t.startMarks, t.atPrompt = true, false
 		t.command.Running, t.command.start = true, abs
 		if t.ev.Command != nil {
 			t.ev.Command(true)

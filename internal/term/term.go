@@ -35,6 +35,8 @@ type Options struct {
 	FG, BG     [3]uint8
 	// Input is typed once the shell shows its first prompt.
 	Input string
+	// History is output to show before that of the shell.
+	History string
 }
 
 // Callbacks run on the goroutine of the session, while its emulator is locked
@@ -93,6 +95,9 @@ func (m *Manager) Start(o Options) (*Session, error) {
 		Prompt:    func() { time.AfterFunc(editorDelay, s.typePending) },
 	})
 	s.VT.SetColors(o.FG, o.BG)
+	if o.History != "" {
+		_, _ = s.VT.Write([]byte(o.History))
+	}
 
 	s.cmd = exec.Command(o.Argv[0], o.Argv[1:]...)
 	s.cmd.Env, s.cmd.Dir = o.Env, o.CWD
