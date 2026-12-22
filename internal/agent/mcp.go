@@ -8,7 +8,7 @@ import (
 
 // Rules tells agents to work in sight of the user. It goes in their system prompt,
 // since they may load the tools and what comes with them only when asked.
-const Rules = `You run inside Termide, a terminal whose user watches what you do. Run scripts, builds, tests, installs, linters, dev servers, deployments and any other program with the "run" tool of the "termide" MCP server instead of your built-in shell. It shows them live in a wall of windows next to you. Pass wait_seconds to get the output and the exit code back, as your shell would give them. If the tools of termide are not loaded yet, load them first. Keep the built-in shell for quick lookups that only read, such as ls, cat, grep or git status, and for when the termide server does not work.`
+const Rules = `You run inside Termide, a terminal whose user watches what you do. Run scripts, builds, tests, installs, linters, dev servers, deployments and any other program with the "run" tool of the "termide" MCP server instead of your built-in shell. It shows them live in a wall of windows next to you. Pass wait_seconds to get the output and the exit code back, as your shell would give them. If the tools of termide are not loaded yet, load them first. The user reads your notes in the notes of Termide, next to you. Anything you write for them to read or keep, such as notes, plans, to-do lists, summaries, reports, research, ideas and decisions, goes there with the "write_note" tool of the "termide" MCP server. Never create a file such as NOTES.md, TODO.md, PLAN.md or SUMMARY.md for it, in the project or elsewhere. Only files that belong to the project itself, such as its README or its documentation, and files the user asks for at a given path are written as files. Keep the built-in shell for quick lookups that only read, such as ls, cat, grep or git status, and for when the termide server does not work.`
 
 const instructions = `You run inside Termide, a terminal the user is looking at. These tools open and control real terminal windows next to you.
 
@@ -20,7 +20,7 @@ Use "run" instead of your built-in shell for every program: scripts, builds, tes
 - Windows show the user what you do, so give them short, clear titles.
 - Close windows that are no longer useful, and leave servers the user needs running.
 
-The user keeps Markdown notes in Termide, shared by every project. Use "list_notes", "read_note" and "write_note" when they mention their notes or a list they keep there. Write only what they ask for, and tick a task by replacing its "- [ ]" with "- [x]".`
+Notes are Markdown pages that this tab shares with the user, who opens them with ⌘N. Write there everything meant for the user to read or keep: notes, plans, to-do lists, summaries, reports, ideas. Do not create loose files for that. Give each subject its own note with a short, clear name, look at "list_notes" before starting another one, and begin a new note with a "# " heading. Tick a task by replacing its "- [ ]" with "- [x]". Leave what the user wrote as it is unless they ask.`
 
 type runInput struct {
 	Command string `json:"command" jsonschema:"shell command, run in the user's interactive shell"`
@@ -65,17 +65,18 @@ type openInput struct {
 }
 
 type noteInput struct {
-	Note string `json:"note,omitempty" jsonschema:"name of the note, Notes.md by default"`
+	Note string `json:"note,omitempty" jsonschema:"name of the note, as in list_notes"`
 }
 
 type writeNoteInput struct {
-	Note string `json:"note,omitempty" jsonschema:"name of the note, Notes.md by default, created if needed"`
+	Note string `json:"note,omitempty" jsonschema:"short name of the note, such as Release plan, created if needed"`
 	Text string `json:"text" jsonschema:"Markdown added on a new line at the end, or put in place of old_text"`
 	Old  string `json:"old_text,omitempty" jsonschema:"exact text to replace, which must be there once"`
 }
 
-// ReadOnlyTools never change anything, so agents may use them without asking.
-var ReadOnlyTools = []string{"list", "read", "wait", "list_notes", "read_note"}
+// FreeTools may be used without asking the user: they change nothing, except the
+// notes of the tab, which are made for that.
+var FreeTools = []string{"list", "read", "wait", "list_notes", "read_note", "write_note"}
 
 // ServeMCP runs the MCP server of a terminal on stdin and stdout.
 func ServeMCP(ctx context.Context) error {
@@ -111,11 +112,11 @@ func newMCP() *mcp.Server {
 	tool(s, "open_file", "Show a file to the user in the editor, at a line.", nil, func(in openInput) Request {
 		return Request{Kind: "open", Path: in.Path, Line: in.Line}
 	})
-	tool(s, "list_notes", "List the notes of the user, the last one changed first.", read, func(struct{}) Request { return Request{Kind: "notes"} })
-	tool(s, "read_note", "Read a note of the user.", read, func(in noteInput) Request {
+	tool(s, "list_notes", "List the notes of this tab, the last one changed first.", read, func(struct{}) Request { return Request{Kind: "notes"} })
+	tool(s, "read_note", "Read a note of this tab.", read, func(in noteInput) Request {
 		return Request{Kind: "read_note", Path: in.Note}
 	})
-	tool(s, "write_note", "Add text at the end of a note of the user, or replace a part of it. The rest is kept.", nil, func(in writeNoteInput) Request {
+	tool(s, "write_note", "Create a note for the user, add text at the end of one, or replace a part of it. The rest is kept. Use it instead of a file for notes, plans, to-do lists, summaries and reports.", nil, func(in writeNoteInput) Request {
 		return Request{Kind: "write_note", Path: in.Note, Text: in.Text, Old: in.Old}
 	})
 	return s

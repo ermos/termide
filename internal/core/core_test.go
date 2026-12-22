@@ -322,7 +322,7 @@ func TestAgentNotes(t *testing.T) {
 	if got, err := call("read_note", "Notes", "", ""); err != nil || got != "- [x] one\n- [ ] two\n" {
 		t.Errorf("%v %q", err, got)
 	}
-	if err := os.Symlink(filepath.Join(c.Home, ".zshrc"), filepath.Join(c.Store.NotesDir(), "link.md")); err != nil {
+	if err := os.Symlink(filepath.Join(c.Home, ".zshrc"), filepath.Join(c.NotesDir(c.Tab()), "link.md")); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range [][4]string{
@@ -335,5 +335,52 @@ func TestAgentNotes(t *testing.T) {
 	}
 	if res, err := c.handleRequest(agent.Request{Pane: me, Kind: "notes"}); err != nil || len(res.Notes) != 1 || res.Notes[0].Name != FirstNote {
 		t.Errorf("%v %+v", err, res)
+	}
+	c.Lock()
+	other := c.OpenTab(c.Home, "").ID
+	c.Unlock()
+	if res, err := c.handleRequest(agent.Request{Pane: other, Kind: "notes"}); err != nil || len(res.Notes) != 0 {
+		t.Errorf("another tab sees %+v %v", res, err)
+	}
+}
+
+// TestSharedNotes starts with the notes of a version where all tabs had the same.
+func TestSharedNotes(t *testing.T) {
+	c := newCore(t)
+	dir := c.Store.NotesDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	note := filepath.Join(dir, "Ideas.md")
+	if err := os.WriteFile(note, []byte("# Mine\n![x](../images/x.png)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.Lock()
+	defer c.Unlock()
+	c.OpenTab(c.Home, "")
+	c.OpenTab(c.Home, "")
+	second := c.Tab()
+	c.ShowNotes(note)
+	c.Focus(c.Tabs[0].Focus)
+	c.share()
+	if len(ListNotes(c.NotesDir(second))) != 1 || len(ListNotes(c.NotesDir(c.Tabs[0]))) != 0 {
+		t.Fatal("the notes went to the wrong tab")
+	}
+	// Moved to a tab that has some, they keep their images.
+	c.CloseTab(second)
+	first := c.Tab()
+	mine := c.NotesDir(first)
+	if err := os.MkdirAll(mine, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mine, "Ideas.md"), []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.TakeNotes(first, "."); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(filepath.Join(mine, "Ideas 2.md"))
+	if string(got) != "# Mine\n![x](../../images/x.png)\n" || len(c.LeftNotes()) != 0 {
+		t.Errorf("moved %q, left %v", got, c.LeftNotes())
 	}
 }

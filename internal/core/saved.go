@@ -47,6 +47,7 @@ func (c *Core) OpenSaved(s *SavedTab) {
 		p := c.newTerminal(c.Home, "")
 		t.Root, t.Focus = leaf(p.ID), p.ID
 	}
+	c.ownNotes(t)
 	if !slices.Contains(t.Panes(), t.Focus) {
 		t.Focus = c.tileFocus(t)
 	}

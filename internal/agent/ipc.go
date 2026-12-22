@@ -51,6 +51,7 @@ type Response struct {
 // Note is a note of the user.
 type Note struct {
 	Name     string `json:"name"`
+	Title    string `json:"title,omitempty"`
 	Modified string `json:"modified,omitempty"`
 	Text     string `json:"text,omitempty"`
 }

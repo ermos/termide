@@ -49,12 +49,13 @@ func TestPasteImage(t *testing.T) {
 	})
 
 	d.press("cmd+n")
-	note := filepath.Join(d.core.Store.NotesDir(), "Notes.md")
+	d.press("enter")
+	note := filepath.Join(d.core.NotesDir(d.core.Tab()), "New note.md")
 	d.wait("the note", func() bool { return d.doc(note).loaded })
 	d.typeText("Look:\n\n")
 	d.press("cmd+v")
 	d.wait("the image in the note", shown(note))
-	if got := d.doc(note).buf.Text(); !strings.HasPrefix(got, "Look:\n\n![image](../images/") {
+	if got := d.doc(note).buf.Text(); !strings.HasPrefix(got, "Look:\n\n![image](../../images/") {
 		t.Errorf("the note is %q", got)
 	}
 	d.settle()

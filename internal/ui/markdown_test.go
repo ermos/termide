@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"gioui.org/io/pointer"
 
@@ -278,7 +280,8 @@ func TestNotes(t *testing.T) {
 	terminal := d.focused()
 	d.press("cmd+n")
 	notes := d.focused()
-	path := filepath.Join(d.core.Store.NotesDir(), "Notes.md")
+	path := filepath.Join(d.core.NotesDir(d.core.Tab()), "New note.md")
+	d.press("enter") // there is none yet, so it adds one
 	if notes == terminal || len(notes.Files) != 1 || notes.Files[0].Path != path {
 		t.Fatalf("focused %+v", notes)
 	}
@@ -301,11 +304,18 @@ func TestNotes(t *testing.T) {
 	d.press("cmd+n")
 	d.typeText("!")
 	d.press("cmd+n")
+	if b, _ := os.ReadFile(path); !strings.HasSuffix(string(b), "ship it!") {
+		t.Errorf("hiding the notes did not save them: %q", b)
+	}
 	if d.focused() == notes || d.core.Tab().Notes != notes.ID {
 		t.Error("the notes did not hide")
 	}
 	// An agent sees what was just typed, and its text shows at once.
 	d.press("cmd+n")
+	d.wait("the list", func() bool { return d.notes[notes.ID] != nil && len(d.notes[notes.ID].shown) == 1 })
+	d.press("enter")
+	d.wait("the note", func() bool { return d.doc(path).loaded })
+	d.doc(path).buf.MoveTo(edit.Pos{Line: 99, Col: 99}, false)
 	d.typeText(" soon")
 	if err := d.core.OnNote(path); err != nil {
 		t.Fatal(err)
@@ -331,10 +341,83 @@ func TestNotes(t *testing.T) {
 	d.doc(path).buf.MoveTo(edit.Pos{Line: 99, Col: 99}, false)
 	d.typeText("?") // closing at once must not lose it
 	d.press("cmd+w")
-	if d.overlay != nil || d.core.Panes[notes.ID] != nil {
-		t.Error("closing the notes asks something")
+	if d.overlay != nil || len(notes.Files) != 0 {
+		t.Error("closing a note does not show the others")
 	}
 	if b, _ := os.ReadFile(path); !strings.HasSuffix(string(b), "and then?") {
 		t.Errorf("the note is %q", b)
 	}
+}
+
+func TestNotesOfTabs(t *testing.T) {
+	d := newDriver(t, "")
+	first := d.core.Tab()
+	dir := d.core.NotesDir(first)
+	list := func() *noteList { return d.notes[d.core.Tab().Notes] }
+	d.press("cmd+n")
+	for _, name := range []string{"Ideas", "Release plan"} {
+		d.typeText(name)
+		d.press("enter")
+		d.wait(name, func() bool { return d.doc(filepath.Join(dir, name+".md")).loaded })
+		d.settle()
+		d.typeText("About " + name)
+		d.press("escape")
+	}
+	// What an agent writes shows by itself.
+	for i := range 30 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("Old %02d.md", i)), []byte("- [ ] **some** task"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-time.Duration(i+20) * time.Hour)
+		if err := os.Chtimes(filepath.Join(dir, fmt.Sprintf("Old %02d.md", i)), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.wait("the list", func() bool { return len(list().shown) == 32 })
+	if n := list().shown; n[0].Title != "Release plan" || n[0].Excerpt != "About Release plan" || n[2].Excerpt != "some task" {
+		t.Errorf("the list starts with %+v", n[:3])
+	}
+	d.settle()
+	d.shot("29-notes-list")
+	for range 31 {
+		d.press("down")
+	}
+	d.step()
+	if l := list(); l.y == 0 || l.selected() != 31 {
+		t.Errorf("selected %d at %d", l.selected(), l.y)
+	}
+	d.typeText("idea")
+	d.step()
+	if l := list(); len(l.shown) != 1 || l.selected() != 0 {
+		t.Errorf("found %+v", l.shown)
+	}
+	d.press("escape")
+	d.typeText("rel")
+	d.press("enter")
+	d.settle()
+	d.shot("30-note")
+	opened := d.focused().Files[0].Path
+
+	// Another tab has its own, and the first one is found as it was.
+	d.press("cmd+t")
+	d.settle()
+	if p := d.core.Panes[d.core.Tab().Notes]; p != nil {
+		t.Fatal("the notes show in another tab")
+	}
+	d.press("cmd+n")
+	d.settle()
+	if n := len(list().shown); n != 0 {
+		t.Errorf("the other tab sees %d notes", n)
+	}
+	d.press("cmd+n")
+	d.click("tab:" + first.ID)
+	if !first.Root.Contains(first.Notes) || d.core.Panes[first.Notes].Files[0].Path != opened {
+		t.Error("the notes of the first tab changed")
+	}
+	// Closing a tab keeps its notes for another one.
+	d.closeTab(first)
+	d.settle()
+	d.leftNotes()
+	d.press("enter")
+	d.wait("the notes of the closed tab", func() bool { return len(list().shown) == 32 })
 }

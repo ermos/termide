@@ -88,8 +88,8 @@ func (u *UI) openFile(path string, line int) {
 		u.gotos[path] = line
 	}
 	u.input = nil
-	if u.isNote(path) {
-		u.core.OpenNote(path)
+	if t := u.core.Tab(); t != nil && u.isNote(path) && filepath.Dir(path) == u.core.NotesDir(t) {
+		u.openNote(path)
 		return
 	}
 	u.core.OpenFile(u.core.Tab(), core.File{Path: path})
@@ -207,12 +207,21 @@ func (u *UI) closeFile(p *core.Pane, i int) {
 		u.confirmDiscard(d, func() { u.core.CloseFile(p, i) })
 		return
 	}
+	if u.isNotes(p) {
+		u.backToNotes(p)
+		return
+	}
 	u.core.CloseFile(p, i)
 }
 
 /* Drawing */
 
 func (u *UI) drawEditor(p *core.Pane, pv *paneView, r rect, focused bool) {
+	if l := u.notesOf(p); l != nil {
+		pv.content = r
+		u.drawNotes(p, l, r, focused)
+		return
+	}
 	if len(p.Files) == 0 {
 		return
 	}
@@ -554,6 +563,10 @@ func (u *UI) activeDoc(p *core.Pane) *doc {
 }
 
 func (u *UI) editorText(p *core.Pane, s string, pasted bool) {
+	if l := u.notesOf(p); l != nil {
+		l.find.insert(strings.ReplaceAll(strings.TrimRight(s, "\r\n"), "\n", " "))
+		return
+	}
 	if d := u.activeDoc(p); d != nil {
 		if md := isMarkdown(d.path); md && d.view == mdPreview {
 			return // typing out of sight
@@ -569,7 +582,15 @@ func (u *UI) editorText(p *core.Pane, s string, pasted bool) {
 }
 
 func (u *UI) editorKey(p *core.Pane, chord string) {
+	if l := u.notesOf(p); l != nil {
+		u.notesKey(p, l, chord)
+		return
+	}
 	d := u.activeDoc(p)
+	if chord == "escape" && u.isNotes(p) && (d == nil || !d.buf.HasSelection() && d.page.slash == nil) {
+		u.backToNotes(p)
+		return
+	}
 	if d == nil {
 		if v := u.diffs[p.Files[p.Active]]; v != nil {
 			u.diffKey(p, v, chord)

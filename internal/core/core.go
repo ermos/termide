@@ -95,6 +95,7 @@ type Tab struct {
 	Shelf   []string `json:"shelf,omitempty"` // of older versions, moved to the wall
 	Scratch string   `json:"scratch,omitempty"`
 	Notes   string   `json:"notes,omitempty"`
+	NoteDir string   `json:"noteDir,omitempty"`    // where its notes are, its id if empty
 	NotesW  float32  `json:"notesWidth,omitempty"` // share of the tab, once resized
 	Saved   bool     `json:"saved,omitempty"`      // kept in the list of saved tabs when closed
 	Zoom    bool     `json:"-"`
@@ -177,6 +178,7 @@ type Core struct {
 	OnCommand  func(pane string, cmd vt.Command) // one ended, in any terminal
 	OnAgent    func(a agent.Agent)               // its status changed
 	OnNote     func(path string) error           // before and after an agent uses a note
+	Say        func(message string)
 
 	Focused   bool
 	LastAgent string
@@ -191,6 +193,7 @@ type Core struct {
 	listeners []Listener // programs of the windows that listen on a port
 	scan      sync.Mutex // held while looking for them
 	closing   bool
+	shared    bool // each tab has its own notes since the last start
 	saved     string
 	outputs   map[string]string // last text saved for each terminal
 	changed   chan struct{}     // closed and replaced when a terminal progresses
@@ -211,7 +214,7 @@ func New(dataDir, home, bin string) (*Core, error) {
 		// One socket per process, so two instances never steal each other's agents.
 		socket: filepath.Join(os.TempDir(), fmt.Sprintf("termide-%d.sock", os.Getpid())),
 		Redraw: func() {}, Alert: func(string, string) {}, Attention: func(int, bool) {},
-		Clipboard: func([]byte) {}, OnActivity: func() {}, OnCommand: func(string, vt.Command) {}, OnAgent: func(agent.Agent) {}, Focused: true,
+		Clipboard: func([]byte) {}, OnActivity: func() {}, OnCommand: func(string, vt.Command) {}, OnAgent: func(agent.Agent) {}, Say: func(string) {}, Focused: true,
 	}
 	c.Config, err = c.Store.Load(home)
 	c.terms = term.NewManager(c.callbacks())
@@ -226,6 +229,12 @@ func (c *Core) Start() error {
 	c.Lock()
 	if !c.restore() {
 		c.OpenTab(c.Home, "")
+	}
+	if !c.shared {
+		c.share()
+	}
+	for _, t := range c.Tabs {
+		c.ownNotes(t)
 	}
 	c.Store.PruneOutput(c.known)
 	c.Unlock()
@@ -586,14 +595,13 @@ func (c *Core) ToggleScratch() {
 // notesShare is the width of the notes until the user resizes them.
 const notesShare = 0.36
 
-// ToggleNotes shows or hides the notes on the right, which are files of the user
-// rather than of a project. first is opened if the tab has none yet.
-func (c *Core) ToggleNotes(first string) {
+// ToggleNotes shows the list of the notes of the tab on the right, or hides it.
+func (c *Core) ToggleNotes() {
 	t := c.Tab()
 	switch {
 	case t == nil:
-	case c.Panes[t.Notes] == nil:
-		c.OpenNote(first)
+	case c.Panes[t.Notes] == nil || !t.Root.Contains(t.Notes) && t.float(t.Notes) == nil:
+		c.ShowNotes("")
 	case t.Focus == t.Notes:
 		if r, ok := t.Root.Layout(Rect{0, 0, 1, 1}, c.Fold).Rects[t.Notes]; ok && r.W < 1 {
 			t.NotesW = r.W
@@ -604,8 +612,8 @@ func (c *Core) ToggleNotes(first string) {
 	}
 }
 
-// OpenNote shows a file in the window of the notes.
-func (c *Core) OpenNote(path string) {
+// ShowNotes shows a note of the tab, or their list without one.
+func (c *Core) ShowNotes(path string) {
 	t := c.Tab()
 	if t == nil {
 		return
@@ -619,7 +627,10 @@ func (c *Core) OpenNote(path string) {
 			t.NotesW = notesShare
 		}
 	}
-	p.open(File{Path: path})
+	p.Files, p.Active = nil, 0
+	if path != "" {
+		p.Files = []File{{Path: path}}
+	}
 	c.Focus(p.ID)
 }
 
@@ -721,6 +732,9 @@ func (c *Core) removeTab(t *Tab) {
 		return
 	}
 	c.Tabs = slices.Delete(c.Tabs, i, i+1)
+	if left := c.LeftNotes()[t.noteDir()]; len(left) > 0 && !c.closing {
+		c.Say("Its notes are kept, “Notes of closed tabs” in ⇧⌘P brings them back")
+	}
 	if i < c.Active || c.Active == len(c.Tabs) {
 		c.Active--
 	}
@@ -911,7 +925,7 @@ func (c *Core) CloseFile(p *Pane, i int) {
 	if p.Active > i || p.Active == len(p.Files) {
 		p.Active = max(0, p.Active-1)
 	}
-	if len(p.Files) == 0 {
+	if t := c.TabOf(p.ID); len(p.Files) == 0 && (t == nil || t.Notes != p.ID) { // notes go back to their list
 		c.Close(p.ID)
 	}
 }
@@ -1316,6 +1330,7 @@ type savedState struct {
 	Active int              `json:"active"`
 	Panes  map[string]*Pane `json:"panes"`
 	Parked []*SavedTab      `json:"parked,omitempty"`
+	Notes  bool             `json:"tabNotes"` // tabs have their own notes
 }
 
 // Save writes the layout if it changed.
@@ -1323,7 +1338,7 @@ func (c *Core) Save() {
 	if c.closing {
 		return
 	}
-	data, err := json.Marshal(savedState{c.Tabs, c.Active, c.Panes, c.Parked})
+	data, err := json.Marshal(savedState{c.Tabs, c.Active, c.Panes, c.Parked, true})
 	if err != nil || string(data) == c.saved {
 		return
 	}
@@ -1337,7 +1352,7 @@ func (c *Core) restore() bool {
 	if json.Unmarshal([]byte(c.Store.LoadState()), &s) != nil {
 		return false
 	}
-	c.Parked = s.Parked
+	c.Parked, c.shared = s.Parked, s.Notes
 	for _, t := range s.Tabs {
 		if c.adopt(t, s.Panes) {
 			c.Tabs = append(c.Tabs, t)
@@ -1373,7 +1388,7 @@ func (c *Core) adopt(t *Tab, panes map[string]*Pane) bool {
 		}
 		// Commands are not run again, so the windows of agents have nothing
 		// left to do.
-		if p == nil || p.Owner != "" || p.Kind == Editor && len(p.Files) == 0 {
+		if p == nil || p.Owner != "" || p.Kind == Editor && len(p.Files) == 0 && id != t.Notes {
 			c.detach(t, id)
 			t.settle(id)
 			continue
