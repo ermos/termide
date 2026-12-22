@@ -171,6 +171,16 @@ func (d *driver) click(id string) {
 	d.mouseAt(pointer.Release, p, 0, 0)
 }
 
+func (d *driver) doubleClick(id string) {
+	d.t.Helper()
+	p := middle(d.area(id))
+	d.mouseAt(pointer.Move, p, 0, 0)
+	for range 2 {
+		d.mouseAt(pointer.Press, p, pointer.ButtonPrimary, 0)
+		d.mouseAt(pointer.Release, p, 0, 0)
+	}
+}
+
 func (d *driver) drag(from, to image.Point) {
 	d.mouseAt(pointer.Move, from, 0, 0)
 	d.mouseAt(pointer.Press, from, pointer.ButtonPrimary, 0)
@@ -413,6 +423,29 @@ func TestCollapseAndSavedTabs(t *testing.T) {
 	}
 	d.settle()
 	d.shot("8-expanded")
+
+	// Double clicking a title collapses that window, and only that one.
+	folded := func() int { return len(d.core.Tab().Rects(d.core.Fold).Folded) }
+	before := folded()
+	d.enter("while :; do echo tick; sleep 1; done")
+	d.wait("the loop", func() bool { return strings.Contains(right.Screen.Tail(2), "\ntick") })
+	d.doubleClick("head:" + right.ID)
+	d.settle()
+	d.mouseAt(pointer.Move, image.Pt(5, 5), 0, 0)
+	d.shot("8-double-click")
+	if folded() != before+1 || d.focused() == right || d.core.Tab().Zoom {
+		t.Errorf("%d collapsed windows, focus on %+v", folded(), d.focused())
+	}
+	if got := d.peek(right); got != "tick" {
+		t.Errorf("the collapsed window shows %q", got)
+	}
+	// Nor does a double click to open it collapse it again.
+	d.doubleClick("fold:" + right.ID)
+	if folded() != before || d.focused() != right {
+		t.Error("the window did not open again")
+	}
+	d.press("ctrl+c")
+	d.wait("the end of the loop", func() bool { return !right.Screen.LastCommand().Running })
 
 	d.press("alt+cmd+s")
 	d.enter("work")

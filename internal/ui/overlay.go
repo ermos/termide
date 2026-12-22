@@ -54,7 +54,7 @@ func (u *UI) toggle(o overlay) {
 func (u *UI) dialog(r rect) {
 	u.shadow(r, 12)
 	u.round(r, 12, u.t.panel)
-	u.outline(r, 12, 1, u.t.border)
+	u.outline(r, 12, 1, u.t.hover)
 	u.hit(hit{r: r, id: "dialog", press: func(pointer.Event, int) {}, scroll: func(pointer.Event) {}})
 }
 
@@ -67,7 +67,7 @@ func (u *UI) centered(w, h int) rect {
 /* Menu */
 
 type menuItem struct {
-	title string
+	title string // with its shortcut after a tab
 	run   func()
 }
 
@@ -105,7 +105,12 @@ func (m *menu) key(u *UI, chord string) bool {
 func (m *menu) draw(u *UI) {
 	w := 0
 	for _, it := range m.items {
-		w = max(w, u.width(it.title, 12.5, sans))
+		title, keys, _ := strings.Cut(it.title, "\t")
+		n := u.width(title, 12.5, sans)
+		if keys != "" {
+			n += u.width(keys, 12, sans) + u.dp(28)
+		}
+		w = max(w, n)
 	}
 	w += u.dp(36)
 	h := u.dp(26)
@@ -118,7 +123,9 @@ func (m *menu) draw(u *UI) {
 		if u.hovered(id) || i == m.sel {
 			u.round(line, 6, u.t.hover)
 		}
-		u.str(line.Min.X+u.dp(11), line.Min.Y+h/2, it.title, 12.5, sans, u.t.text, 0)
+		title, keys, _ := strings.Cut(it.title, "\t")
+		u.str(line.Min.X+u.dp(11), line.Min.Y+h/2, title, 12.5, sans, u.t.text, 0)
+		u.str(line.Max.X-u.dp(11)-u.width(keys, 12, sans), line.Min.Y+h/2, keys, 12, sans, u.t.faint, 0)
 		u.hit(hit{r: line, id: id, press: func(pointer.Event, int) { m.pick(u, i) }})
 	}
 }
@@ -529,15 +536,15 @@ func (d *agentDialog) draw(u *UI) {
 		if bx+u.buttonWidth(p.Name) > right {
 			break
 		}
-		bx = u.button("profile:"+p.Name, bx, y, p.Name, i == d.profile, func() { d.profile = i }) + u.dp(6)
+		bx = u.choice("profile:"+p.Name, bx, y, p.Name, i == d.profile, func() { d.profile = i }) + u.dp(6)
 	}
 	y += u.dp(36)
 	label("Folder")
 	u.box(d.dir, image.Rect(left, y-u.dp(15), right, y+u.dp(15)), 12)
 	y += u.dp(36)
 	label("Workspace")
-	bx = u.button("ws-same", left, y, "This folder", !d.worktree, func() { d.worktree, d.count = false, 1 }) + u.dp(6)
-	bx = u.button("ws-tree", bx, y, "Its own worktree", d.worktree, func() { d.worktree = true; d.active = d.branch }) + u.dp(10)
+	bx = u.choice("ws-same", left, y, "This folder", !d.worktree, func() { d.worktree, d.count = false, 1 }) + u.dp(6)
+	bx = u.choice("ws-tree", bx, y, "Its own worktree", d.worktree, func() { d.worktree = true; d.active = d.branch }) + u.dp(10)
 	if d.worktree {
 		u.box(d.branch, image.Rect(bx, y-u.dp(15), right, y+u.dp(15)), 12)
 	} else {
@@ -548,13 +555,13 @@ func (d *agentDialog) draw(u *UI) {
 		label("Attempts")
 		bx = left
 		for n := 1; n <= 4; n++ {
-			bx = u.button(fmt.Sprintf("count:%d", n), bx, y, itoa(n), n == d.count, func() { d.count = n }) + u.dp(6)
+			bx = u.choice(fmt.Sprintf("count:%d", n), bx, y, itoa(n), n == d.count, func() { d.count = n }) + u.dp(6)
 		}
 		u.str(bx+u.dp(4), y, "Several agents on the same task, to keep the best", 11.5, sans, u.t.faint, right-bx)
 	} else {
 		label("Open in")
-		bx = u.button("in-tab", left, y, "New tab", !d.split, func() { d.split = false }) + u.dp(6)
-		u.button("in-split", bx, y, "This tab", d.split, func() { d.split = true })
+		bx = u.choice("in-tab", left, y, "New tab", !d.split, func() { d.split = false }) + u.dp(6)
+		u.choice("in-split", bx, y, "This tab", d.split, func() { d.split = true })
 	}
 	y = r.Max.Y - u.dp(26)
 	action := "Start  ⌘↩"
@@ -637,7 +644,7 @@ func (o *overview) draw(u *UI) {
 		if a.Status == agent.Attention {
 			border = u.t.attention
 		} else if u.hovered("over:" + a.Pane) {
-			border = u.t.accent
+			border = u.t.dim
 		}
 		u.round(c, 9, u.t.term)
 		u.hit(hit{r: c, id: "over:" + a.Pane, cursor: pointer.CursorPointer, press: func(pointer.Event, int) { u.closeOverlay(); u.focusPane(a.Pane) }})

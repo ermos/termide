@@ -24,7 +24,7 @@ A tab holds tiles, floating windows and a shelf.
 | ⌘G | Turn a tile into a floating window and back |
 | ⌘M, ⌘U | Send a window to the shelf, bring the last one back. It keeps running, point at its chip to see it |
 | ⇧⌘↩ | Maximize |
-| ⌥⌘M | Collapse a tile to its title, which gives its room to the others. Click it to open it again |
+| ⌥⌘M | Collapse a tile, or double click its title. Its room goes to the others, and a band stays with its name and its last line of output. Click it to open it again |
 | ⌥⇧⌘M | Expand every tile |
 | ⌘T, ⌘D, ⇧⌘D, ⌘W | New tab, split right, split down, close |
 | ⌥⌘ arrows, ⌥⇧⌘ arrows | Move the focus, move the window |

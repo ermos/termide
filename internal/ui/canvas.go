@@ -267,15 +267,12 @@ type icon int
 
 const (
 	iconClose icon = iota
-	iconFloat
-	iconTile
-	iconShelf
-	iconZoom
 	iconPlus
 	iconMore
 	iconChevron
 	iconChevronDown
 	iconCollapse
+	iconExpand
 	iconSaved
 )
 
@@ -284,9 +281,6 @@ func (u *UI) icon(k icon, r rect, c rgba) {
 	s := 4 * u.scale
 	x, y := float32(m.X), float32(m.Y)
 	pt := func(dx, dy float32) f32.Point { return f32.Pt(x+dx*s, y+dy*s) }
-	box := func(x0, y0, x1, y1 float32) {
-		u.stroke(c, 1.2, pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1), pt(x0, y0))
-	}
 	switch k {
 	case iconClose:
 		u.stroke(c, 1.2, pt(-0.9, -0.9), pt(0.9, 0.9))
@@ -294,23 +288,15 @@ func (u *UI) icon(k icon, r rect, c rgba) {
 	case iconPlus:
 		u.stroke(c, 1.2, pt(-1.1, 0), pt(1.1, 0))
 		u.stroke(c, 1.2, pt(0, -1.1), pt(0, 1.1))
-	case iconFloat:
-		u.stroke(c, 1.2, pt(-0.4, -0.4), pt(-0.4, -1.2), pt(1.2, -1.2), pt(1.2, 0.4), pt(0.4, 0.4))
-		box(-1.2, -0.4, 0.4, 1.2)
-	case iconTile:
-		box(-1.2, -1.1, 1.2, 1.1)
-		u.stroke(c, 1.2, pt(0, -1.1), pt(0, 1.1))
-	case iconShelf:
-		u.stroke(c, 1.2, pt(-1.2, 1), pt(1.2, 1))
-		u.stroke(c, 1.2, pt(-0.7, -0.6), pt(0, 0.2), pt(0.7, -0.6))
-	case iconZoom:
-		box(-1.1, -1.1, 1.1, 1.1)
 	case iconMore:
 		for _, d := range []float32{-1, 0, 1} {
 			u.dot(m.X+int(d*s), m.Y, 2.2, c)
 		}
 	case iconChevron:
 		u.stroke(c, 1.3, pt(-0.4, -0.8), pt(0.4, 0), pt(-0.4, 0.8))
+	case iconExpand:
+		u.stroke(c, 1.2, pt(-0.7, -0.3), pt(0, -1), pt(0.7, -0.3))
+		u.stroke(c, 1.2, pt(-0.7, 0.3), pt(0, 1), pt(0.7, 0.3))
 	case iconCollapse:
 		u.stroke(c, 1.2, pt(-1.1, 0), pt(1.1, 0))
 	case iconSaved:
@@ -334,7 +320,7 @@ func (u *UI) iconButton(id string, k icon, r rect, tip string, run func()) {
 // right edge.
 func (u *UI) button(id string, x, y int, label string, primary bool, run func()) int {
 	r := image.Rect(x, y-u.dp(12), x+u.buttonWidth(label), y+u.dp(12))
-	bg, fg := u.t.hover, u.t.text
+	bg, fg := u.t.raised, u.t.text
 	if primary {
 		bg, fg = u.t.accent, u.t.onAccent
 	}
@@ -343,6 +329,21 @@ func (u *UI) button(id string, x, y int, label string, primary bool, run func())
 	}
 	u.round(r, 6, bg)
 	u.str(x+u.dp(10), y, label, 12, sansBold, fg, 0)
+	u.hit(hit{r: r, id: id, cursor: pointer.CursorPointer, press: func(pointer.Event, int) { run() }})
+	return r.Max.X
+}
+
+// choice draws one of several options, of which one is on.
+func (u *UI) choice(id string, x, y int, label string, on bool, run func()) int {
+	r := image.Rect(x, y-u.dp(12), x+u.buttonWidth(label), y+u.dp(12))
+	c := u.t.faint
+	if on {
+		u.round(r, 6, u.t.hover)
+		c = u.t.text
+	} else if u.hovered(id) {
+		c = u.t.text
+	}
+	u.str(x+u.dp(10), y, label, 12, sansBold, c, 0)
 	u.hit(hit{r: r, id: id, cursor: pointer.CursorPointer, press: func(pointer.Event, int) { run() }})
 	return r.Max.X
 }

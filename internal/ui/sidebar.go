@@ -52,9 +52,6 @@ func (u *UI) drawSidebar(r rect) {
 			c = u.t.text
 		}
 		end := u.str(x, y, label, 12, sansBold, c, 0)
-		if v == u.view {
-			u.round(image.Rect(x, y+u.dp(11), end, y+u.dp(13)), 1, u.t.accent)
-		}
 		u.hit(hit{r: image.Rect(x-u.dp(5), r.Min.Y, end+u.dp(5), y+u.dp(14)), id: id, cursor: pointer.CursorPointer, press: func(pointer.Event, int) {
 			u.view = v
 			u.stale.Store(true)
@@ -78,8 +75,7 @@ func (u *UI) drawSidebar(r rect) {
 
 func (u *UI) drawAgents(r rect) {
 	if len(u.core.Agents) == 0 {
-		y := u.para(r.Min.X+u.dp(4), r.Min.Y+u.dp(6), r.Dx()-u.dp(16), "Agents started in any terminal show up here, with what they do and what they ask.", 12.5, sans, u.t.dim, 6)
-		u.button("agents-new", r.Min.X+u.dp(4), y+u.dp(22), "New agent  ⇧⌘A", true, u.newAgent)
+		u.para(r.Min.X+u.dp(2), r.Min.Y+u.dp(2), r.Dx()-u.dp(16), "No agent yet. ⇧⌘A starts one, and those started in a terminal show up here too.", 12.5, sans, u.t.faint, 6)
 		return
 	}
 	u.scrolled("agents", r, func(y int) int {
@@ -113,20 +109,18 @@ func statusText(a *agent.Agent) string {
 
 func (u *UI) agentCard(a *agent.Agent, x, y, w int) int {
 	id := "agent:" + a.Pane
-	bg, border := u.t.panel, rgba{}
-	if u.hovered(id) {
-		bg = u.t.raised
+	bg := u.t.bg
+	if p := u.core.FocusedPane(); p != nil && p.ID == a.Pane || u.hovered(id) {
+		bg = u.t.panel
 	}
 	if a.Status == agent.Attention {
-		border = alpha(u.t.attention, 0.7)
-	} else if p := u.core.FocusedPane(); p != nil && p.ID == a.Pane {
-		border = alpha(u.t.accent, 0.5)
+		bg = mix(bg, u.t.attention, 0.1)
 	}
 	// The area of the card goes under its buttons, so it is registered first.
 	at := len(u.hits)
 	u.hits = append(u.hits, hit{})
 	pad := u.dp(11)
-	bottom := u.card(x, y, w, bg, border, func(y int) int {
+	bottom := u.card(x, y, w, bg, rgba{}, func(y int) int {
 		ix, iw := x+pad, w-2*pad
 		line := y + u.dp(17)
 		if a.Status == agent.Working {
@@ -162,7 +156,7 @@ func (u *UI) agentCard(a *agent.Agent, x, y, w int) int {
 			}
 			bar := image.Rect(ix, y+u.dp(8), ix+iw, y+u.dp(11))
 			u.round(bar, 1.5, u.t.hover)
-			c := u.t.accent
+			c := u.t.dim
 			if a.ContextTokens*10 > size*8 {
 				c = u.t.attention
 			}
@@ -399,7 +393,7 @@ func (u *UI) drawChanges(r rect) {
 	bx := x
 	for i, label := range []string{"Uncommitted", "Whole branch"} {
 		since := i == 1
-		bx = u.button("since:"+label, bx, y+u.dp(14), label, u.sinceBase == since, func() { u.sinceBase = since; u.refreshed = time.Time{}; u.stale.Store(true) }) + u.dp(6)
+		bx = u.choice("since:"+label, bx, y+u.dp(14), label, u.sinceBase == since, func() { u.sinceBase = since; u.refreshed = time.Time{}; u.stale.Store(true) }) + u.dp(6)
 	}
 	y += u.dp(34)
 	staged := 0
@@ -485,7 +479,10 @@ func (u *UI) changeRow(st *git.Status, c git.Change, r rect) {
 	num(c.Removed, "-", u.t.failed)
 	num(c.Added, "+", u.t.added)
 	name, dir := filepath.Base(c.Path), filepath.Dir(c.Path)
-	col := u.changeColor(c.Status)
+	col := u.t.text
+	if c.Status != "M" {
+		col = u.changeColor(c.Status)
+	}
 	if c.Conflict {
 		col = u.t.failed
 		name += "  conflict"

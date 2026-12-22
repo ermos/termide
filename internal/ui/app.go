@@ -370,13 +370,18 @@ func (u *UI) draw() {
 	u.main = image.Rect(side, bar, u.size.X, u.size.Y-status)
 	u.drawWindows()
 	if u.sidebar {
-		u.drawSidebar(image.Rect(0, bar, side, u.size.Y-status))
+		u.drawSidebar(image.Rect(0, bar, side-u.dp(1), u.size.Y-status))
+		u.fill(image.Rect(side-u.dp(1), bar, side, u.size.Y-status), t.border)
 	}
+	u.fill(image.Rect(0, bar-u.dp(1), u.size.X, bar), t.border)
+	u.fill(image.Rect(0, u.size.Y-status, u.size.X, u.size.Y-status+u.dp(1)), t.border)
 	u.drawTabs(image.Rect(0, 0, u.size.X, bar))
 	u.drawStatus(image.Rect(0, u.size.Y-status, u.size.X, u.size.Y))
 	if u.overlay != nil {
 		all := rect{Max: u.size}
-		u.fill(all, rgba{A: 90})
+		if _, small := u.overlay.(*menu); !small {
+			u.fill(all, rgba{A: 90})
+		}
 		u.hit(hit{r: all, id: "backdrop", press: func(pointer.Event, int) { u.closeOverlay() }, scroll: func(pointer.Event) {}})
 		u.overlay.draw(u)
 	}
@@ -395,7 +400,7 @@ func (u *UI) drawToast() {
 	r := image.Rect(x, y, x+w, y+u.dp(34))
 	u.shadow(r, 9)
 	u.round(r, 9, u.t.raised)
-	u.outline(r, 9, 1, u.t.border)
+	u.outline(r, 9, 1, u.t.hover)
 	u.str(x+u.dp(14), y+r.Dy()/2, u.toast, 12.5, sans, u.t.text, w-u.dp(28))
 	u.hit(hit{r: r, id: "toast", press: func(pointer.Event, int) { u.toast = "" }})
 }
@@ -417,7 +422,7 @@ func (u *UI) drawTip() {
 	}
 	r := image.Rect(x, y, x+w, y+ht)
 	u.round(r, 6, u.t.raised)
-	u.outline(r, 6, 1, u.t.border)
+	u.outline(r, 6, 1, u.t.hover)
 	u.str(x+u.dp(8), y+ht/2, h.tip, 11.5, sans, u.t.text, 0)
 }
 

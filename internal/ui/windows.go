@@ -18,19 +18,26 @@ import (
 
 const (
 	barHeight  = 38
-	headHeight = 28
-	gap        = 6
+	headHeight = 30
 	glowTime   = 1400 * time.Millisecond
 )
 
-// place turns fractions of the window area into pixels, minus the gaps.
-func (u *UI) place(r core.Rect, inset int) rect {
-	area := u.main.Inset(u.dp(gap / 2))
+// place turns fractions of the window area into pixels. Each tile ends with the
+// line that separates it from the next one, which is out of sight on the edges.
+func (u *UI) place(r core.Rect) rect {
+	area := u.main
+	area.Max = area.Max.Add(image.Pt(u.dp(1), u.dp(1)))
 	w, h := float32(area.Dx()), float32(area.Dy())
 	return image.Rect(
 		area.Min.X+int(r.X*w), area.Min.Y+int(r.Y*h),
 		area.Min.X+int((r.X+r.W)*w), area.Min.Y+int((r.Y+r.H)*h),
-	).Inset(inset)
+	)
+}
+
+func (u *UI) placeTile(r core.Rect) rect {
+	out := u.place(r)
+	out.Max = out.Max.Sub(image.Pt(u.dp(1), u.dp(1)))
+	return out
 }
 
 func (u *UI) drawWindows() {
@@ -40,13 +47,13 @@ func (u *UI) drawWindows() {
 	}
 	u.forget()
 	u.within(u.main, func() {
-		area := u.main.Inset(u.dp(gap / 2))
-		strip := float32(u.dp(headHeight + gap))
-		u.core.Fold = core.Size{W: strip / float32(max(area.Dx(), 1)), H: strip / float32(max(area.Dy(), 1))}
+		u.fill(u.main, u.t.border)
+		strip := float32(u.dp(headHeight + 1))
+		u.core.Fold = core.Size{W: strip / float32(max(u.main.Dx(), 1)), H: strip / float32(max(u.main.Dy(), 1))}
 		l := t.Rects(u.core.Fold)
 		for _, id := range t.Root.Panes() {
 			if r, ok := l.Rects[id]; ok {
-				if to := u.place(r, u.dp(gap)/2); l.Folded[id] != "" {
+				if to := u.placeTile(r); l.Folded[id] != "" {
 					u.drawFolded(id, to, l.Folded[id])
 				} else {
 					u.drawWindow(t, id, to, nil)
@@ -57,7 +64,7 @@ func (u *UI) drawWindows() {
 			u.divider(i, d)
 		}
 		for _, f := range slices.Clone(t.Floats) {
-			u.drawWindow(t, f.Pane, u.place(f.Rect, 0), f)
+			u.drawWindow(t, f.Pane, u.place(f.Rect), f)
 		}
 	})
 }
@@ -135,15 +142,19 @@ func (u *UI) drawWindow(t *core.Tab, id string, target rect, f *core.Float) {
 	pv := u.paneView(id)
 	r := u.animate(p, pv, target)
 	focused := t.Focus == id
+	radius, bg := float32(0), u.t.bg
 	if f != nil {
-		u.shadow(r, 9)
+		radius = 10
+		u.shadow(r, radius)
 	}
-	bg := u.t.term
-	u.round(r, 9, bg)
+	if focused || f != nil {
+		bg = u.t.term
+	}
+	u.round(r, radius, bg)
 	u.hit(hit{r: r, id: "win:" + id, press: func(pointer.Event, int) { u.focusPane(id) }, scroll: func(pointer.Event) {}})
 
 	head := u.dp(headHeight)
-	u.rounded(r, 9, func() {
+	u.rounded(r, radius, func() {
 		u.drawHeader(t, p, image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+head), focused, f)
 		body := image.Rect(r.Min.X, r.Min.Y+head, r.Min.X+target.Dx(), r.Min.Y+target.Dy())
 		if p.Kind == core.Editor {
@@ -165,60 +176,89 @@ func (u *UI) drawWindow(t *core.Tab, id string, target rect, f *core.Float) {
 			u.drawFind(body, pv.find, status, func(step int) { u.nextMatch(p, pv, step) }, func() { pv.find, u.input = nil, nil })
 		}
 	})
-	border, width := u.t.border, float32(1)
-	if focused {
-		border, width = alpha(u.t.accent, 0.75), 1.5
+	border, width := rgba{}, float32(1)
+	if f != nil {
+		border = u.t.hover
 	}
 	if p.Agent != nil && p.Agent.Status == agent.Attention {
 		border, width = u.t.attention, 1.5
 	}
 	if age := u.now.Sub(pv.born); p.Owner != "" && age < glowTime {
-		border, width = mix(u.t.accent, border, float32(age)/float32(glowTime)), 2.5
+		border, width = alpha(u.t.accent, 1-float32(age)/float32(glowTime)), 2
 		u.after(30 * time.Millisecond)
 	}
-	u.outline(r, 9, width, border)
+	if border.A > 0 {
+		u.outline(r.Inset(u.dp(width/2)), radius, width, border)
+	}
 	if f != nil {
 		u.resizeHandles(id, r, f)
 	}
 }
 
-// drawFolded draws a tile reduced to its title: a bar among stacked tiles, a
-// strip with the title on its side among tiles side by side.
+// peek is what a collapsed window has to say in one line.
+func (u *UI) peek(p *core.Pane) string {
+	if p.Agent != nil {
+		if p.Agent.Status == agent.Working && p.Agent.Activity != "" {
+			return p.Agent.Activity
+		}
+		return statusText(p.Agent)
+	}
+	if p.Kind != core.Terminal {
+		return ""
+	}
+	if cmd := p.Screen.LastCommand(); !cmd.Running && p.Command == "" {
+		return cmd.Text
+	}
+	out := p.Screen.Tail(1)
+	return strings.TrimSpace(out[strings.LastIndexByte(out, '\n')+1:])
+}
+
+// drawFolded draws the part of a collapsed tile that stays in sight, with its
+// title and what it is doing: a bar among stacked tiles, a strip that reads
+// from top to bottom among tiles side by side.
 func (u *UI) drawFolded(id string, target rect, dir core.Dir) {
 	p := u.core.Panes[id]
 	if p == nil {
 		return
 	}
 	r := u.animate(p, u.paneView(id), target)
-	bg, c := u.t.panel, u.t.dim
+	bg, c, soft := u.t.bg, u.t.dim, u.t.faint
 	if u.hovered("fold:" + id) {
-		bg, c = u.t.hover, u.t.text
+		bg, c = u.t.raised, u.t.text
 	}
-	u.round(r, 9, bg)
-	u.rounded(r, 9, func() {
-		name := u.core.Label(p)
+	if p.Agent != nil && p.Agent.Status == agent.Attention {
+		bg, c, soft = mix(bg, u.t.attention, 0.16), u.t.text, u.t.text
+	}
+	u.fill(r, bg)
+	line := func(x, y, end int) {
+		u.icon(iconExpand, image.Rect(end-u.dp(14), y-u.dp(7), end, y+u.dp(7)), soft)
+		end -= u.dp(22)
+		x = u.stateMark(p, x, y)
+		x = u.str(x, y, u.core.Label(p), 12, sansBold, c, max(end-x, 1)) + u.dp(10)
+		if end-x > u.dp(30) {
+			u.str(x, y, u.peek(p), 11.5, sans, soft, end-x)
+		}
+	}
+	u.within(r, func() {
 		if dir == core.Col {
-			y := r.Min.Y + r.Dy()/2
-			x := u.stateMark(p, r.Min.X+u.dp(10), y)
-			u.str(x, y, name, 12, sansBold, c, max(r.Max.X-x-u.dp(10), 1))
+			line(r.Min.X+u.dp(8), r.Min.Y+r.Dy()/2, r.Max.X-u.dp(8))
 			return
 		}
 		// Turning around this corner sends the right side down.
 		corner := f32.Pt(float32(r.Max.X), float32(r.Min.Y))
 		turn := f32.AffineId().Rotate(corner, math.Pi/2)
 		defer op.Affine(turn).Push(u.ops).Pop()
-		y := r.Min.Y + r.Dx()/2
-		x := u.stateMark(p, r.Max.X+u.dp(10), y)
-		u.str(x, y, name, 12, sansBold, c, max(r.Dy()-(x-r.Max.X)-u.dp(10), 1))
+		line(r.Max.X+u.dp(8), r.Min.Y+r.Dx()/2, r.Max.X+r.Dy()-u.dp(8))
 	})
-	border := u.t.border
-	if p.Agent != nil && p.Agent.Status == agent.Attention {
-		border = u.t.attention
-	}
-	u.outline(r, 9, 1, border)
 	u.hit(hit{
 		r: r, id: "fold:" + id, tip: "Expand", cursor: pointer.CursorPointer,
-		press: func(pointer.Event, int) { u.focusPane(id) },
+		press: func(_ pointer.Event, clicks int) {
+			if clicks > 1 {
+				return // the end of the double click that collapsed it
+			}
+			u.focusPane(id)
+			u.clickAt = time.Time{} // or a second click would collapse it again
+		},
 		menu: func(pointer.Event) {
 			u.menu([]menuItem{
 				{"Expand", func() { u.focusPane(id) }},
@@ -231,20 +271,23 @@ func (u *UI) drawFolded(id string, target rect, dir core.Dir) {
 
 func (u *UI) collapse(id string) {
 	if !u.core.Collapse(id) {
-		u.say("There is no other open window to give the room to")
+		u.say("This is the only open tile")
 	}
 }
 
 func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core.Float) {
 	id := p.ID
-	u.fill(r, u.t.panel)
 	y := r.Min.Y + r.Dy()/2
 	h := hit{r: r, id: "head:" + id, press: func(_ pointer.Event, clicks int) {
 		u.focusPane(id)
-		if clicks == 2 && f == nil {
-			u.toggleZoom()
-		} else if clicks == 2 {
+		switch {
+		case clicks != 2:
+		case f != nil:
 			u.core.Tile(id)
+		case t.Zoom:
+			u.toggleZoom()
+		default:
+			u.collapse(id)
 		}
 	}}
 	if f != nil {
@@ -261,7 +304,7 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 	h.menu = func(pointer.Event) { u.focusPane(id); u.windowMenu(p, f != nil) }
 	u.hit(h)
 
-	x := r.Min.X + u.dp(10)
+	x := r.Min.X + u.dp(8)
 	bs := u.dp(22)
 	right := r.Max.X - u.dp(5)
 	if u.mouse.In(r) && u.captured == nil {
@@ -270,13 +313,9 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 			u.iconButton(name+":"+id, k, image.Rect(right, y-bs/2, right+bs, y+bs/2), tip, run)
 		}
 		btn("close", iconClose, "Close  ⌘W", func() { u.closePane(p) })
-		btn("shelf", iconShelf, "Keep running in the shelf  ⌘M", func() { u.core.Shelve(id) })
-		if f != nil {
-			btn("tile", iconTile, "Put with the tiles  ⌘G", func() { u.core.Tile(id) })
-		} else {
+		btn("more", iconMore, "More", func() { u.focusPane(id); u.windowMenu(p, f != nil) })
+		if f == nil {
 			btn("fold", iconCollapse, "Collapse  ⌥⌘M", func() { u.collapse(id) })
-			btn("zoom", iconZoom, "Maximize  ⇧⌘↩", func() { u.focusPane(id); u.toggleZoom() })
-			btn("float", iconFloat, "Float  ⌘G", func() { u.core.Float(id); u.core.Focus(id) })
 		}
 	} else if a := p.Agent; a != nil {
 		right = u.agentGauge(a, right-u.dp(5), y)
@@ -289,8 +328,7 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 	if focused {
 		c = u.t.text
 	}
-	face := sansBold
-	x = u.str(x, y, name, 12, face, c, max(right-x, 1)) + u.dp(8)
+	x = u.str(x, y, name, 12, sansBold, c, max(right-x, 1)) + u.dp(10)
 	detail := ""
 	switch {
 	case p.Owner != "" && u.core.Panes[p.Owner] != nil:
@@ -341,7 +379,7 @@ func (u *UI) stateMark(p *core.Pane, x, y int) int {
 		}
 		u.dot(mid, y, 8, c)
 	case p.Screen.LastCommand().Running || p.Command != "":
-		u.spinner(mid, y, u.t.done)
+		u.spinner(mid, y, u.t.dim)
 	default:
 		return x
 	}
@@ -386,9 +424,11 @@ func (u *UI) footer(p *core.Pane, r rect) int {
 	h := u.dp(34)
 	bar := image.Rect(r.Min.X, r.Max.Y-h, r.Max.X, r.Max.Y)
 	y := bar.Min.Y + h/2
-	x := bar.Min.X + u.dp(12)
+	x := bar.Min.X + u.dp(8)
 	buttons := func(c rgba, msg string, add func(right int) int) int {
-		u.fill(bar, mix(u.t.panel, c, 0.12))
+		if c.A > 0 {
+			u.fill(bar, mix(u.t.term, c, 0.14))
+		}
 		right := add(bar.Max.X - u.dp(8))
 		u.str(x, y, msg, 12, sans, u.t.text, right-x-u.dp(8))
 		u.hit(hit{r: rect{Min: bar.Min, Max: image.Pt(right, bar.Max.Y)}, id: "foot:" + p.ID, press: func(pointer.Event, int) { u.focusPane(p.ID) }})
@@ -423,9 +463,9 @@ func (u *UI) footer(p *core.Pane, r rect) int {
 			return right
 		})
 	case p.Hint != nil && !p.Screen.View(0, nil).Alt:
-		return buttons(u.t.failed, fmt.Sprintf("Exit code %d from %s", p.Hint.Code, p.Hint.Text), func(right int) int {
+		return buttons(rgba{}, fmt.Sprintf("Exit code %d from %s", p.Hint.Code, p.Hint.Text), func(right int) int {
 			right = button(right, "dismiss", "Dismiss", false, func() { p.Hint = nil })
-			return button(right, "fix", "Fix with an agent  ⇧⌘E", true, func() { u.fix(p) })
+			return button(right, "fix", "Fix with an agent  ⇧⌘E", false, func() { u.fix(p) })
 		})
 	}
 	return 0
@@ -475,23 +515,23 @@ func (u *UI) resizeHandles(id string, r rect, f *core.Float) {
 
 func (u *UI) divider(i int, d core.Divider) {
 	id := fmt.Sprintf("divider:%d", i)
-	area := u.place(d.Area, 0)
-	m := u.dp(gap)/2 + 1
+	area := u.place(d.Area)
+	m := u.dp(4)
 	var r, line rect
 	h := hit{id: id}
 	if d.Node.Dir == core.Row {
 		x := area.Min.X + int(d.Pos*float32(area.Dx()))
-		r, line = image.Rect(x-m, area.Min.Y, x+m, area.Max.Y), image.Rect(x-1, area.Min.Y+m, x+1, area.Max.Y-m)
+		r, line = image.Rect(x-m, area.Min.Y, x+m, area.Max.Y), image.Rect(x-u.dp(2), area.Min.Y, x+u.dp(1), area.Max.Y)
 		h.cursor = pointer.CursorColResize
 		h.drag = func(e pointer.Event) { d.Move((e.Position.X - float32(area.Min.X)) / float32(area.Dx())) }
 	} else {
 		y := area.Min.Y + int(d.Pos*float32(area.Dy()))
-		r, line = image.Rect(area.Min.X, y-m, area.Max.X, y+m), image.Rect(area.Min.X+m, y-1, area.Max.X-m, y+1)
+		r, line = image.Rect(area.Min.X, y-m, area.Max.X, y+m), image.Rect(area.Min.X, y-u.dp(2), area.Max.X, y+u.dp(1))
 		h.cursor = pointer.CursorRowResize
 		h.drag = func(e pointer.Event) { d.Move((e.Position.Y - float32(area.Min.Y)) / float32(area.Dy())) }
 	}
 	if u.hovered(id) || u.captured != nil && u.captured.id == id {
-		u.fill(line, u.t.accent)
+		u.fill(line, u.t.faint)
 	}
 	h.r = r
 	h.press = func(_ pointer.Event, clicks int) {
@@ -552,15 +592,16 @@ func (u *UI) dropTab(t *core.Tab) {
 func (u *UI) windowMenu(p *core.Pane, floating bool) {
 	items := []menuItem{{"Rename…", func() { u.ask("Window name", p.Name, func(s string) { p.Name = s }) }}}
 	if floating {
-		items = append(items, menuItem{"Put with the tiles", func() { u.core.Tile(p.ID) }})
+		items = append(items, menuItem{"Put with the tiles\t⌘G", func() { u.core.Tile(p.ID) }})
 	} else {
-		items = append(items, menuItem{"Collapse", func() { u.collapse(p.ID) }})
+		items = append(items, menuItem{"Collapse\t⌥⌘M", func() { u.collapse(p.ID) }})
 		items = append(items, menuItem{"Collapse the others", func() { u.core.CollapseOthers(p.ID) }})
-		items = append(items, menuItem{"Float", func() { u.core.Float(p.ID); u.core.Focus(p.ID) }})
+		items = append(items, menuItem{"Maximize or restore\t⇧⌘↩", func() { u.focusPane(p.ID); u.toggleZoom() }})
+		items = append(items, menuItem{"Float\t⌘G", func() { u.core.Float(p.ID); u.core.Focus(p.ID) }})
 	}
 	items = append(items,
-		menuItem{"Keep running in the shelf", func() { u.core.Shelve(p.ID) }},
-		menuItem{"Close", func() { u.closePane(p) }},
+		menuItem{"Keep running in the shelf\t⌘M", func() { u.core.Shelve(p.ID) }},
+		menuItem{"Close\t⌘W", func() { u.closePane(p) }},
 	)
 	u.menu(items)
 }
@@ -587,18 +628,27 @@ func (u *UI) drawTabs(r rect) {
 	y := r.Min.Y + r.Dy()/2
 	right := r.Max.X - u.dp(150)
 	n := len(u.core.Tabs)
-	w := min(u.dp(200), max(u.dp(60), (right-x)/max(n, 1)-u.dp(4)))
+	most := min(u.dp(220), max(u.dp(60), (right-x)/max(n, 1)-u.dp(2)))
 	for i, t := range slices.Clone(u.core.Tabs) {
 		id := fmt.Sprintf("tab:%s", t.ID)
-		tr := image.Rect(x, r.Min.Y+u.dp(5), x+w, r.Max.Y-u.dp(3))
+		s, busy := u.tabStatus(t)
+		w := u.width(u.tabName(t), 12, sansBold) + u.dp(38)
+		if busy {
+			w += u.dp(14)
+		}
+		if t.Saved {
+			w += u.dp(15)
+		}
+		w = min(w, most)
+		tr := image.Rect(x, r.Min.Y+u.dp(7), x+w, r.Max.Y-u.dp(7))
 		active := i == u.core.Active
 		c := u.t.dim
 		over := u.mouse.In(tr)
 		if active {
-			u.round(tr, 7, u.t.raised)
+			u.round(tr, 6, u.t.raised)
 			c = u.t.text
 		} else if over {
-			u.round(tr, 7, u.t.panel)
+			c = u.t.text
 		}
 		u.hit(hit{r: tr, id: id, press: func(_ pointer.Event, clicks int) {
 			u.focusPane(t.Focus)
@@ -614,7 +664,7 @@ func (u *UI) drawTabs(r rect) {
 			u.menu([]menuItem{{"Rename…", u.renameTab}, save, {"Close tab", func() { u.closeTab(t) }}})
 		}})
 		tx := tr.Min.X + u.dp(12)
-		if s, ok := u.tabStatus(t); ok {
+		if busy {
 			if s == agent.Working {
 				u.spinner(tx+u.dp(2), y, u.t.accent)
 			} else {
@@ -622,18 +672,18 @@ func (u *UI) drawTabs(r rect) {
 			}
 			tx += u.dp(14)
 		}
-		end := tr.Max.X - u.dp(10)
+		end := tr.Max.X - u.dp(24)
 		if over {
-			end -= u.dp(16)
 			u.iconButton("tab-close:"+t.ID, iconClose, image.Rect(tr.Max.X-u.dp(25), y-u.dp(9), tr.Max.X-u.dp(7), y+u.dp(9)), "Close tab  ⇧⌘W", func() { u.closeTab(t) })
 		}
 		if t.Saved {
-			u.icon(iconSaved, image.Rect(end-u.dp(10), y-u.dp(8), end, y+u.dp(8)), u.t.accent)
+			u.icon(iconSaved, image.Rect(end-u.dp(10), y-u.dp(8), end, y+u.dp(8)), u.t.dim)
 			end -= u.dp(15)
 		}
 		u.str(tx, y, u.tabName(t), 12, sansBold, c, end-tx)
-		x += w + u.dp(4)
+		x += w + u.dp(2)
 	}
+	x += u.dp(4)
 	b := u.dp(12)
 	u.iconButton("tab-new", iconPlus, image.Rect(x, y-b, x+2*b, y+b), "New tab  ⌘T", func() { u.core.OpenTab("", "") })
 	if len(u.core.Parked) > 0 {
@@ -642,7 +692,7 @@ func (u *UI) drawTabs(r rect) {
 	}
 	label := "New agent"
 	bx := r.Max.X - u.buttonWidth(label) - u.dp(10)
-	u.button("agent-new", bx, y, label, true, u.newAgent)
+	u.button("agent-new", bx, y, label, false, u.newAgent)
 }
 
 // tabStatus is the most pressing status among the agents of a tab.
@@ -791,8 +841,8 @@ func (u *UI) chipPreview(p *core.Pane, chip rect) {
 	w, h := min(u.dp(520), u.size.X*2/3), u.dp(210)
 	x := min(chip.Min.X, u.size.X-w-u.dp(8))
 	r := image.Rect(x, chip.Min.Y-h-u.dp(8), x+w, chip.Min.Y-u.dp(8))
-	u.shadow(r, 9)
-	u.round(r, 9, u.t.term)
+	u.shadow(r, 10)
+	u.round(r, 10, u.t.term)
 	u.preview(p, r.Inset(u.dp(10)), 10.5)
-	u.outline(r, 9, 1, u.t.border)
+	u.outline(r, 10, 1, u.t.hover)
 }
