@@ -150,3 +150,21 @@ func FuzzWrite(f *testing.F) {
 		v.Tail(50)
 	})
 }
+
+func TestDump(t *testing.T) {
+	a := New(10, 4, 100, Events{})
+	_, _ = a.Write([]byte("\x1b[1;38;5;208mbold\x1b[0m \x1b[48;2;1;2;3m中\x1b[0m\r\na line that wraps 🚀\r\n\r\nend\r\n\x1b]133;A\x07$ typed"))
+	dump := a.Dump(50)
+	b := New(10, 4, 100, Events{})
+	_, _ = b.Write([]byte(dump))
+	if again := b.Dump(50); again != dump {
+		t.Errorf("got %q, want %q", again, dump)
+	}
+	if strings.Contains(dump, "typed") || !strings.Contains(dump, "a line that wraps 🚀\r\n") {
+		t.Errorf("dump %q", dump)
+	}
+	b.Resize(40, 4)
+	if got := b.Tail(4); got != "bold 中\na line that wraps 🚀\n\nend" {
+		t.Errorf("restored %q", got)
+	}
+}

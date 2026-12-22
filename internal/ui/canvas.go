@@ -275,6 +275,8 @@ const (
 	iconMore
 	iconChevron
 	iconChevronDown
+	iconCollapse
+	iconSaved
 )
 
 func (u *UI) icon(k icon, r rect, c rgba) {
@@ -309,6 +311,10 @@ func (u *UI) icon(k icon, r rect, c rgba) {
 		}
 	case iconChevron:
 		u.stroke(c, 1.3, pt(-0.4, -0.8), pt(0.4, 0), pt(-0.4, 0.8))
+	case iconCollapse:
+		u.stroke(c, 1.2, pt(-1.1, 0), pt(1.1, 0))
+	case iconSaved:
+		u.stroke(c, 1.2, pt(-0.8, -1.2), pt(0.8, -1.2), pt(0.8, 1.1), pt(0, 0.4), pt(-0.8, 1.1), pt(-0.8, -1.2))
 	case iconChevronDown:
 		u.stroke(c, 1.3, pt(-0.8, -0.4), pt(0, 0.4), pt(0.8, -0.4))
 	}

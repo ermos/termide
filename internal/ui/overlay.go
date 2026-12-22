@@ -187,7 +187,7 @@ func (q *question) draw(u *UI) {
 
 type paletteItem struct {
 	title, detail, keys string
-	run                 func(u *UI)
+	run, remove         func(u *UI)
 }
 
 type palette struct {
@@ -221,6 +221,9 @@ func newPalette(u *UI, onlyFiles bool) *palette {
 	}
 	for _, c := range commands {
 		p.all = append(p.all, paletteItem{title: c.title, keys: pretty(c.keys), run: c.run})
+	}
+	for _, it := range u.savedTabs() {
+		p.all = append(p.all, paletteItem{title: "Open " + it.title, detail: "saved tab", run: it.run})
 	}
 	for i, t := range u.core.Tabs {
 		for _, id := range t.Panes() {
@@ -348,11 +351,19 @@ func (p *palette) draw(u *UI) {
 			u.round(line, 6, u.t.raised)
 		}
 		y, right := line.Min.Y+h/2, line.Max.X-u.dp(12)
+		if it.remove != nil {
+			right -= u.dp(20)
+		}
 		side := it.keys + it.detail
 		right -= u.width(side, 12, sans)
 		u.str(right, y, side, 12, sans, u.t.faint, 0)
 		u.str(line.Min.X+u.dp(12), y, it.title, 13, sans, u.t.text, right-line.Min.X-u.dp(24))
-		u.hit(hit{r: line, id: id, press: func(pointer.Event, int) { p.pick(u, i) }, scroll: nil})
+		u.hit(hit{r: line, id: id, press: func(pointer.Event, int) { p.pick(u, i) }})
+		if it.remove != nil {
+			b := u.dp(10)
+			x := line.Max.X - u.dp(18)
+			u.iconButton(fmt.Sprintf("forget:%d", i), iconClose, image.Rect(x-b, y-b, x+b, y+b), "Forget", func() { it.remove(u) })
+		}
 	}
 	if len(p.shown) == 0 {
 		u.str(list.Min.X+u.dp(12), list.Min.Y+u.dp(16), "Nothing found", 13, sans, u.t.dim, 0)

@@ -25,7 +25,8 @@ type Config struct {
 	Shell         string    `json:"shell"`
 	OptionAsMeta  bool      `json:"optionAsMeta"`
 	Notifications bool      `json:"notifications"`
-	ResumeAgents  bool      `json:"resumeAgents"` // press Enter on restored resume commands
+	ResumeAgents  bool      `json:"resumeAgents"`  // press Enter on restored resume commands
+	RestoreOutput bool      `json:"restoreOutput"` // keep the text of terminals on disk
 	Agents        []Profile `json:"agents"`
 }
 
@@ -37,7 +38,7 @@ func (s Store) statePath() string { return filepath.Join(s.Dir, "state.json") }
 func Default(home string) Config {
 	return Config{
 		Theme: "dark", FontFamily: "Menlo", FontSize: 13, Scrollback: 10_000,
-		Notifications: true, Agents: discover(home),
+		Notifications: true, RestoreOutput: true, Agents: discover(home),
 	}
 }
 
@@ -92,8 +93,30 @@ func (s Store) LoadState() string {
 
 func (s Store) SaveState(state string) error { return writeAtomic(s.statePath(), []byte(state)) }
 
+func (s Store) outputDir() string { return filepath.Join(s.Dir, "output") }
+
+// SaveOutput keeps the text of a terminal for its next start.
+func (s Store) SaveOutput(id, text string) error {
+	return writeAtomic(filepath.Join(s.outputDir(), id), []byte(text))
+}
+
+func (s Store) LoadOutput(id string) string {
+	data, _ := os.ReadFile(filepath.Join(s.outputDir(), id))
+	return string(data)
+}
+
+// PruneOutput forgets the text of the terminals that keep does not want.
+func (s Store) PruneOutput(keep func(id string) bool) {
+	list, _ := os.ReadDir(s.outputDir())
+	for _, f := range list {
+		if !keep(f.Name()) {
+			_ = os.Remove(filepath.Join(s.outputDir(), f.Name()))
+		}
+	}
+}
+
 func writeAtomic(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	tmp := path + ".tmp"

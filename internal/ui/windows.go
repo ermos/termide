@@ -8,16 +8,19 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/pointer"
+	"gioui.org/op"
 
 	"github.com/ermos/termide/internal/agent"
 	"github.com/ermos/termide/internal/core"
 )
 
 const (
-	barHeight = 38
-	gap       = 6
-	glowTime  = 1400 * time.Millisecond
+	barHeight  = 38
+	headHeight = 28
+	gap        = 6
+	glowTime   = 1400 * time.Millisecond
 )
 
 // place turns fractions of the window area into pixels, minus the gaps.
@@ -37,13 +40,20 @@ func (u *UI) drawWindows() {
 	}
 	u.forget()
 	u.within(u.main, func() {
-		tiles, dividers := t.Rects()
+		area := u.main.Inset(u.dp(gap / 2))
+		strip := float32(u.dp(headHeight + gap))
+		u.core.Fold = core.Size{W: strip / float32(max(area.Dx(), 1)), H: strip / float32(max(area.Dy(), 1))}
+		l := t.Rects(u.core.Fold)
 		for _, id := range t.Root.Panes() {
-			if r, ok := tiles[id]; ok {
-				u.drawWindow(t, id, u.place(r, u.dp(gap)/2), nil)
+			if r, ok := l.Rects[id]; ok {
+				if to := u.place(r, u.dp(gap)/2); l.Folded[id] != "" {
+					u.drawFolded(id, to, l.Folded[id])
+				} else {
+					u.drawWindow(t, id, to, nil)
+				}
 			}
 		}
-		for i, d := range dividers {
+		for i, d := range l.Dividers {
 			u.divider(i, d)
 		}
 		for _, f := range slices.Clone(t.Floats) {
@@ -132,7 +142,7 @@ func (u *UI) drawWindow(t *core.Tab, id string, target rect, f *core.Float) {
 	u.round(r, 9, bg)
 	u.hit(hit{r: r, id: "win:" + id, press: func(pointer.Event, int) { u.focusPane(id) }, scroll: func(pointer.Event) {}})
 
-	head := u.dp(28)
+	head := u.dp(headHeight)
 	u.rounded(r, 9, func() {
 		u.drawHeader(t, p, image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+head), focused, f)
 		body := image.Rect(r.Min.X, r.Min.Y+head, r.Min.X+target.Dx(), r.Min.Y+target.Dy())
@@ -169,6 +179,59 @@ func (u *UI) drawWindow(t *core.Tab, id string, target rect, f *core.Float) {
 	u.outline(r, 9, width, border)
 	if f != nil {
 		u.resizeHandles(id, r, f)
+	}
+}
+
+// drawFolded draws a tile reduced to its title: a bar among stacked tiles, a
+// strip with the title on its side among tiles side by side.
+func (u *UI) drawFolded(id string, target rect, dir core.Dir) {
+	p := u.core.Panes[id]
+	if p == nil {
+		return
+	}
+	r := u.animate(p, u.paneView(id), target)
+	bg, c := u.t.panel, u.t.dim
+	if u.hovered("fold:" + id) {
+		bg, c = u.t.hover, u.t.text
+	}
+	u.round(r, 9, bg)
+	u.rounded(r, 9, func() {
+		name := u.core.Label(p)
+		if dir == core.Col {
+			y := r.Min.Y + r.Dy()/2
+			x := u.stateMark(p, r.Min.X+u.dp(10), y)
+			u.str(x, y, name, 12, sansBold, c, max(r.Max.X-x-u.dp(10), 1))
+			return
+		}
+		// Turning around this corner sends the right side down.
+		corner := f32.Pt(float32(r.Max.X), float32(r.Min.Y))
+		turn := f32.AffineId().Rotate(corner, math.Pi/2)
+		defer op.Affine(turn).Push(u.ops).Pop()
+		y := r.Min.Y + r.Dx()/2
+		x := u.stateMark(p, r.Max.X+u.dp(10), y)
+		u.str(x, y, name, 12, sansBold, c, max(r.Dy()-(x-r.Max.X)-u.dp(10), 1))
+	})
+	border := u.t.border
+	if p.Agent != nil && p.Agent.Status == agent.Attention {
+		border = u.t.attention
+	}
+	u.outline(r, 9, 1, border)
+	u.hit(hit{
+		r: r, id: "fold:" + id, tip: "Expand", cursor: pointer.CursorPointer,
+		press: func(pointer.Event, int) { u.focusPane(id) },
+		menu: func(pointer.Event) {
+			u.menu([]menuItem{
+				{"Expand", func() { u.focusPane(id) }},
+				{"Expand every window", u.core.Tab().ExpandAll},
+				{"Close", func() { u.closePane(p) }},
+			})
+		},
+	})
+}
+
+func (u *UI) collapse(id string) {
+	if !u.core.Collapse(id) {
+		u.say("There is no other open window to give the room to")
 	}
 }
 
@@ -211,6 +274,7 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 		if f != nil {
 			btn("tile", iconTile, "Put with the tiles  ⌘G", func() { u.core.Tile(id) })
 		} else {
+			btn("fold", iconCollapse, "Collapse  ⌥⌘M", func() { u.collapse(id) })
 			btn("zoom", iconZoom, "Maximize  ⇧⌘↩", func() { u.focusPane(id); u.toggleZoom() })
 			btn("float", iconFloat, "Float  ⌘G", func() { u.core.Float(id); u.core.Focus(id) })
 		}
@@ -432,17 +496,10 @@ func (u *UI) divider(i int, d core.Divider) {
 	h.r = r
 	h.press = func(_ pointer.Event, clicks int) {
 		if clicks == 2 {
-			d.Move(d.Pos + (d.Node.Weights[d.Index+1]-d.Node.Weights[d.Index])/2/sum(d.Node.Weights))
+			d.Even()
 		}
 	}
 	u.hit(h)
-}
-
-func sum(list []float32) (total float32) {
-	for _, v := range list {
-		total += v
-	}
-	return total
 }
 
 func (u *UI) toggleZoom() {
@@ -469,7 +526,7 @@ func (u *UI) closePane(p *core.Pane) {
 
 func (u *UI) closeTab(t *core.Tab) {
 	if n := u.core.Busy(t.Panes()); n > 0 {
-		u.confirm("Close this tab?", count(n, "agent")+" still at work will be stopped.", "Close", func() { u.core.CloseTab(t) })
+		u.confirm("Close this tab?", count(n, "agent")+" still at work will be stopped.", "Close", func() { u.dropTab(t) })
 		return
 	}
 	for _, id := range t.Panes() {
@@ -482,6 +539,13 @@ func (u *UI) closeTab(t *core.Tab) {
 			}
 		}
 	}
+	u.dropTab(t)
+}
+
+func (u *UI) dropTab(t *core.Tab) {
+	if t.Saved {
+		u.say(u.tabName(t) + " is saved, ⇧⌘T opens it again")
+	}
 	u.core.CloseTab(t)
 }
 
@@ -490,6 +554,8 @@ func (u *UI) windowMenu(p *core.Pane, floating bool) {
 	if floating {
 		items = append(items, menuItem{"Put with the tiles", func() { u.core.Tile(p.ID) }})
 	} else {
+		items = append(items, menuItem{"Collapse", func() { u.collapse(p.ID) }})
+		items = append(items, menuItem{"Collapse the others", func() { u.core.CollapseOthers(p.ID) }})
 		items = append(items, menuItem{"Float", func() { u.core.Float(p.ID); u.core.Focus(p.ID) }})
 	}
 	items = append(items,
@@ -541,7 +607,11 @@ func (u *UI) drawTabs(r rect) {
 			}
 		}, menu: func(pointer.Event) {
 			u.focusPane(t.Focus)
-			u.menu([]menuItem{{"Rename…", u.renameTab}, {"Close tab", func() { u.closeTab(t) }}})
+			save := menuItem{"Save the tab…", u.saveTab}
+			if t.Saved {
+				save = menuItem{"Stop saving the tab", func() { t.Saved = false }}
+			}
+			u.menu([]menuItem{{"Rename…", u.renameTab}, save, {"Close tab", func() { u.closeTab(t) }}})
 		}})
 		tx := tr.Min.X + u.dp(12)
 		if s, ok := u.tabStatus(t); ok {
@@ -557,11 +627,19 @@ func (u *UI) drawTabs(r rect) {
 			end -= u.dp(16)
 			u.iconButton("tab-close:"+t.ID, iconClose, image.Rect(tr.Max.X-u.dp(25), y-u.dp(9), tr.Max.X-u.dp(7), y+u.dp(9)), "Close tab  ⇧⌘W", func() { u.closeTab(t) })
 		}
+		if t.Saved {
+			u.icon(iconSaved, image.Rect(end-u.dp(10), y-u.dp(8), end, y+u.dp(8)), u.t.accent)
+			end -= u.dp(15)
+		}
 		u.str(tx, y, u.tabName(t), 12, sansBold, c, end-tx)
 		x += w + u.dp(4)
 	}
 	b := u.dp(12)
 	u.iconButton("tab-new", iconPlus, image.Rect(x, y-b, x+2*b, y+b), "New tab  ⌘T", func() { u.core.OpenTab("", "") })
+	if len(u.core.Parked) > 0 {
+		x += 2 * b
+		u.iconButton("tab-saved", iconSaved, image.Rect(x, y-b, x+2*b, y+b), "Saved tabs  ⇧⌘T", u.openSaved)
+	}
 	label := "New agent"
 	bx := r.Max.X - u.buttonWidth(label) - u.dp(10)
 	u.button("agent-new", bx, y, label, true, u.newAgent)
@@ -586,6 +664,50 @@ func (u *UI) renameTab() {
 	if t := u.core.Tab(); t != nil {
 		u.ask("Tab name", t.Name, func(s string) { t.Name = s })
 	}
+}
+
+// saveTab names the tab and keeps it, with all it contains, once closed.
+func (u *UI) saveTab() {
+	t := u.core.Tab()
+	if t == nil {
+		return
+	}
+	u.ask("Save the tab as", u.tabName(t), func(s string) {
+		if s = strings.TrimSpace(s); s == "" {
+			s = u.tabName(t)
+		}
+		u.core.SaveTab(t, s)
+		u.say(s + " is saved and stays up to date")
+	})
+}
+
+func (u *UI) openSaved() {
+	if len(u.core.Parked) == 0 {
+		u.say("No closed tab is saved. ⌥⌘S saves the current one")
+		return
+	}
+	p := &palette{input: newField("Open a saved tab"), all: u.savedTabs()}
+	p.input.change = p.filter
+	p.filter()
+	u.toggle(p)
+}
+
+func (u *UI) savedTabs() []paletteItem {
+	var list []paletteItem
+	for _, s := range slices.Backward(u.core.Parked) {
+		detail := count(len(s.Panes), "window")
+		if p := s.Panes[s.Tab.Focus]; p != nil && p.CWD != "" {
+			detail += " in " + u.core.Short(p.CWD)
+		}
+		list = append(list, paletteItem{
+			title: s.Tab.Name, detail: detail,
+			run: func(u *UI) { u.input = nil; u.core.OpenSaved(s) },
+			remove: func(u *UI) {
+				u.confirm("Forget "+s.Tab.Name+"?", "Its windows and their text are deleted.", "Forget", func() { u.core.Forget(s) })
+			},
+		})
+	}
+	return list
 }
 
 /* Shelf and status */

@@ -32,6 +32,9 @@ const (
 	tidyDelay = 6 * time.Second
 	// maxSide is how many windows an agent may stack next to itself.
 	maxSide = 3
+	// outputInterval is how much output may be lost if the machine goes down.
+	outputInterval = 30 * time.Second
+	outputLines    = 2000
 )
 
 type Kind string
@@ -89,6 +92,7 @@ type Tab struct {
 	Floats  []*Float `json:"floats,omitempty"` // the last one is on top
 	Shelf   []string `json:"shelf,omitempty"`
 	Scratch string   `json:"scratch,omitempty"`
+	Saved   bool     `json:"saved,omitempty"` // kept in the list of saved tabs when closed
 	Zoom    bool     `json:"-"`
 	last    string   // tile focused before a floating window
 }
@@ -135,7 +139,9 @@ type Core struct {
 	Config config.Config
 	Tabs   []*Tab
 	Active int
+	Parked []*SavedTab // saved tabs that are closed
 	Panes  map[string]*Pane
+	Fold   Size
 	Root   string // project of the focused window
 	Agents []agent.Agent
 
@@ -159,7 +165,8 @@ type Core struct {
 	statuses map[string]agent.Status
 	closing  bool
 	saved    string
-	changed  chan struct{} // closed and replaced when a terminal progresses
+	outputs  map[string]string // last text saved for each terminal
+	changed  chan struct{}     // closed and replaced when a terminal progresses
 }
 
 // New prepares the state without starting anything.
@@ -173,7 +180,7 @@ func New(dataDir, home, bin string) (*Core, error) {
 	}
 	c := &Core{
 		Home: home, Root: home, dataDir: dataDir, shell: in, Store: config.Store{Dir: dataDir},
-		Panes: map[string]*Pane{}, statuses: map[string]agent.Status{}, changed: make(chan struct{}),
+		Panes: map[string]*Pane{}, statuses: map[string]agent.Status{}, outputs: map[string]string{}, changed: make(chan struct{}),
 		// One socket per process, so two instances never steal each other's agents.
 		socket: filepath.Join(os.TempDir(), fmt.Sprintf("termide-%d.sock", os.Getpid())),
 		Redraw: func() {}, Alert: func(string, string) {}, Attention: func(int, bool) {},
@@ -193,6 +200,7 @@ func (c *Core) Start() error {
 	if !c.restore() {
 		c.OpenTab(c.Home, "")
 	}
+	c.Store.PruneOutput(c.known)
 	c.Unlock()
 	go c.poll()
 	return err
@@ -202,6 +210,7 @@ func (c *Core) Start() error {
 func (c *Core) Stop() {
 	c.Lock()
 	c.Save()
+	c.saveOutputs()
 	c.closing = true
 	c.Unlock()
 	c.terms.CloseAll()
@@ -290,7 +299,10 @@ func (c *Core) newTerminal(cwd, input string) *Pane {
 	return p
 }
 
-func (c *Core) start(p *Pane, input string) {
+func (c *Core) start(p *Pane, input string) { c.startWith(p, input, "") }
+
+// startWith shows the text of a previous session above the new one.
+func (c *Core) startWith(p *Pane, input, history string) {
 	if info, err := os.Stat(p.CWD); err != nil || !info.IsDir() {
 		p.CWD = c.Home
 	}
@@ -300,7 +312,7 @@ func (c *Core) start(p *Pane, input string) {
 	fg, bg := c.Config.TerminalColors()
 	s, err := c.terms.Start(term.Options{
 		ID: p.ID, Argv: argv, Env: env, CWD: p.CWD, Cols: 100, Rows: 30,
-		Scrollback: c.Config.Scrollback, Input: input, FG: fg, BG: bg,
+		Scrollback: c.Config.Scrollback, Input: input, FG: fg, BG: bg, History: history,
 	})
 	if err != nil {
 		p.Exited, p.ExitCode = true, -1
@@ -345,11 +357,11 @@ func (c *Core) Split(dir Dir, cwd, input string) *Pane {
 // tileFocus returns the focused tile, or the last one that was.
 func (c *Core) tileFocus(t *Tab) string {
 	for _, id := range []string{t.Focus, t.last} {
-		if t.Root.Contains(id) {
+		if n := t.Root.find(id); n != nil && !n.Folded {
 			return id
 		}
 	}
-	if list := t.Root.Panes(); len(list) > 0 {
+	if list := append(t.Root.open(), t.Root.Panes()...); len(list) > 0 {
 		return list[0]
 	}
 	return ""
@@ -379,6 +391,9 @@ func (c *Core) Focus(id string) {
 	}
 	if t.Zoom && t.Root.Contains(id) && t.Focus != id {
 		t.Zoom = false
+	}
+	if n := t.Root.find(id); n != nil {
+		n.Folded = false // the keyboard needs something to show
 	}
 	c.reportFocus(t.Focus, false)
 	t.Focus = id
@@ -587,7 +602,11 @@ func (c *Core) Close(id string) {
 	if p == nil {
 		return
 	}
+	if t != nil && t.Saved && len(t.Panes()) == 1 {
+		c.park(t)
+	}
 	delete(c.Panes, id)
+	delete(c.outputs, id)
 	if p.Kind == Terminal {
 		c.terms.Close(id)
 		go c.tracker.Remove(id)
@@ -639,6 +658,9 @@ func (c *Core) removeTab(t *Tab) {
 }
 
 func (c *Core) CloseTab(t *Tab) {
+	if t.Saved {
+		c.park(t)
+	}
 	for _, id := range t.Panes() {
 		c.Close(id)
 	}
@@ -662,12 +684,67 @@ func (c *Core) CycleTab(step int) {
 }
 
 // Rects returns where the windows of a tab are, in fractions of its area.
-func (t *Tab) Rects() (tiles map[string]Rect, dividers []Divider) {
+func (t *Tab) Rects(fold Size) Layout {
 	all := Rect{0, 0, 1, 1}
 	if t.Zoom && t.Root.Contains(t.Focus) {
-		return map[string]Rect{t.Focus: all}, nil
+		return Layout{Rects: map[string]Rect{t.Focus: all}}
 	}
-	return t.Root.Layout(all)
+	return t.Root.Layout(all, fold)
+}
+
+// openRects leaves out folded tiles, which the keyboard skips.
+func (c *Core) openRects(t *Tab) map[string]Rect {
+	l := t.Root.Layout(Rect{0, 0, 1, 1}, c.Fold)
+	for id := range l.Folded {
+		delete(l.Rects, id)
+	}
+	return l.Rects
+}
+
+// Collapse reduces a tile to its title and gives its room to the others. It
+// returns false when there is no other open tile to take it.
+func (c *Core) Collapse(id string) bool {
+	t := c.TabOf(id)
+	if t == nil {
+		return false
+	}
+	n := t.Root.find(id)
+	if n == nil || n.Folded || len(t.Root.open()) < 2 {
+		return false
+	}
+	n.Folded, t.Zoom = true, false
+	if t.Focus == id {
+		next := t.Root.heir(id)
+		if c.Tab() == t {
+			c.Focus(next)
+		} else {
+			t.Focus = next
+		}
+	}
+	c.Redraw()
+	return true
+}
+
+// CollapseOthers leaves a single tile open.
+func (c *Core) CollapseOthers(id string) {
+	t := c.TabOf(id)
+	if t == nil || !t.Root.Contains(id) {
+		return
+	}
+	c.Focus(id)
+	for _, o := range t.Root.open() {
+		if o != id {
+			t.Root.find(o).Folded = true
+		}
+	}
+	t.Zoom = false
+}
+
+// ExpandAll opens every folded tile of a tab.
+func (t *Tab) ExpandAll() {
+	for _, id := range t.Root.Panes() {
+		t.Root.find(id).Folded = false
+	}
 }
 
 func (c *Core) MoveFocus(to Direction) {
@@ -675,7 +752,7 @@ func (c *Core) MoveFocus(to Direction) {
 	if t == nil {
 		return
 	}
-	rects, _ := t.Root.Layout(Rect{0, 0, 1, 1})
+	rects := c.openRects(t)
 	if f := t.float(t.Focus); f != nil {
 		rects[t.Focus] = f.Rect
 		// From a floating window, any tile whose center is that way will do.
@@ -707,8 +784,7 @@ func (c *Core) MoveWindow(to Direction) {
 		dy := map[Direction]float32{Up: -0.05, Down: 0.05}[to]
 		f.Place(Rect{f.Rect.X + dx, f.Rect.Y + dy, f.Rect.W, f.Rect.H})
 	} else {
-		rects, _ := t.Root.Layout(Rect{0, 0, 1, 1})
-		if next := neighbour(rects, t.Focus, to); next != "" {
+		if next := neighbour(c.openRects(t), t.Focus, to); next != "" {
 			t.Zoom = false
 			t.Root.swap(t.Focus, next)
 		}
@@ -1118,6 +1194,7 @@ func resumeCommand(a *agent.Agent) string {
 }
 
 func (c *Core) poll() {
+	outputs := time.Now()
 	for range time.Tick(pollInterval) {
 		now := time.Now()
 		for _, act := range c.terms.Activities() {
@@ -1130,6 +1207,10 @@ func (c *Core) poll() {
 			return
 		}
 		c.Save()
+		if now.Sub(outputs) > outputInterval {
+			outputs = now
+			c.saveOutputs()
+		}
 		c.Unlock()
 	}
 }
@@ -1162,6 +1243,7 @@ type savedState struct {
 	Tabs   []*Tab           `json:"tabs"`
 	Active int              `json:"active"`
 	Panes  map[string]*Pane `json:"panes"`
+	Parked []*SavedTab      `json:"parked,omitempty"`
 }
 
 // Save writes the layout if it changed.
@@ -1169,7 +1251,7 @@ func (c *Core) Save() {
 	if c.closing {
 		return
 	}
-	data, err := json.Marshal(savedState{c.Tabs, c.Active, c.Panes})
+	data, err := json.Marshal(savedState{c.Tabs, c.Active, c.Panes, c.Parked})
 	if err != nil || string(data) == c.saved {
 		return
 	}
@@ -1183,22 +1265,9 @@ func (c *Core) restore() bool {
 	if json.Unmarshal([]byte(c.Store.LoadState()), &s) != nil {
 		return false
 	}
+	c.Parked = s.Parked
 	for _, t := range s.Tabs {
-		for _, id := range t.Panes() {
-			p := s.Panes[id]
-			// Commands are not run again, so the windows of agents and those
-			// in the shelf have nothing left to show.
-			if p == nil || p.Owner != "" || slices.Contains(t.Shelf, id) || p.Kind == Editor && len(p.Files) == 0 {
-				c.detach(t, id)
-				if t.Scratch == id {
-					t.Scratch = ""
-				}
-				continue
-			}
-			p.Active = min(max(p.Active, 0), max(len(p.Files)-1, 0))
-			c.Panes[id] = p
-		}
-		if t.Root != nil {
+		if c.adopt(t, s.Panes) {
 			c.Tabs = append(c.Tabs, t)
 		}
 	}
@@ -1206,19 +1275,48 @@ func (c *Core) restore() bool {
 		return false
 	}
 	c.Active = s.Active
-	for _, p := range c.Panes {
-		if p.Kind == Terminal {
-			input := p.Resume
-			if input != "" && c.Config.ResumeAgents {
-				input += "\r"
-			}
-			c.start(p, input)
-		}
-	}
 	for _, t := range c.Tabs {
 		c.refocus(t)
 	}
 	c.Focus(c.Tab().Focus)
+	return true
+}
+
+// adopt brings back the windows of a saved tab. It returns false if none is
+// worth it.
+func (c *Core) adopt(t *Tab, panes map[string]*Pane) bool {
+	for _, id := range t.Panes() {
+		p := panes[id]
+		// Commands are not run again, so the windows of agents have nothing
+		// left to do.
+		if p == nil || p.Owner != "" || p.Kind == Editor && len(p.Files) == 0 {
+			c.detach(t, id)
+			if t.Scratch == id {
+				t.Scratch = ""
+			}
+			continue
+		}
+		p.Active = min(max(p.Active, 0), max(len(p.Files)-1, 0))
+		c.Panes[id] = p
+		if p.Kind != Terminal {
+			continue
+		}
+		// A resumed agent prints its conversation again.
+		input, history := p.Resume, ""
+		if input == "" && c.Config.RestoreOutput {
+			history = c.Store.LoadOutput(id)
+		}
+		if input != "" && c.Config.ResumeAgents {
+			input += "\r"
+		}
+		c.startWith(p, input, history)
+	}
+	if t.Root == nil {
+		if len(t.Panes()) == 0 {
+			return false
+		}
+		t.Root = leaf(c.newTerminal(c.Home, "").ID)
+	}
 	return true
 }
 
