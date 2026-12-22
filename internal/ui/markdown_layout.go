@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -306,9 +307,15 @@ func (b *mdBuilder) imagePath(src string) string {
 		return ""
 	}
 	src, _, _ = strings.Cut(src, "?")
-	src = strings.ReplaceAll(src, "%20", " ")
+	if s, err := url.PathUnescape(src); err == nil {
+		src = s
+	}
 	if filepath.IsAbs(src) {
-		return filepath.Join(b.u.core.Root, src)
+		// Usually from the root of the project, unless it is a pasted image.
+		if path := filepath.Join(b.u.core.Root, src); exists(path) || !exists(src) {
+			return path
+		}
+		return src
 	}
 	return filepath.Join(b.dir, src)
 }
