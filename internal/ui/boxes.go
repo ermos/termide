@@ -181,7 +181,7 @@ func drawArc(ops *op.Ops, r rune, cell image.Rectangle, c rgba) {
 	paint.FillShape(ops, c, clip.Stroke{Path: p.End(), Width: float32(thin)}.Op())
 }
 
-func abs(v float32) float32 { return max(v, -v) }
+func abs[T int | float32](v T) T { return max(v, -v) }
 
 func drawBraille(ops *op.Ops, r rune, cell image.Rectangle, c rgba) {
 	dot := max(1, cell.Dx()/4)

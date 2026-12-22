@@ -35,7 +35,10 @@ func TestPasteImage(t *testing.T) {
 	}
 	shown := func(path string) func() bool {
 		return func() bool {
-			return slices.ContainsFunc(d.doc(path).md.items, func(it mdItem) bool { return it.kind == mdImage })
+			image := func(it mdItem) bool { return it.kind == mdImage }
+			return slices.ContainsFunc(d.doc(path).md.items, image) || slices.ContainsFunc(d.doc(path).page.laid, func(r pageRow) bool {
+				return r.box != nil && slices.ContainsFunc(r.box.items, image)
+			})
 		}
 	}
 

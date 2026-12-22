@@ -45,6 +45,7 @@ type doc struct {
 	goalAt   edit.Pos
 	view     mdView
 	md       mdDoc
+	page     page
 	edited   int // last version of a note, and when it was seen
 	editedAt time.Time
 }
@@ -97,9 +98,9 @@ func (u *UI) openFile(path string, line int) {
 func (u *UI) doc(path string) *doc {
 	d := u.docs[path]
 	if d == nil {
-		d = &doc{path: path, buf: edit.New(""), colored: -1}
+		d = &doc{path: path, buf: edit.New(""), colored: -1, page: page{goal: -1, carried: -1}}
 		if u.isNote(path) {
-			d.view = mdSplit // made to be written
+			d.view = mdPage // made to be written
 		}
 		u.docs[path] = d
 		u.async(func() func() {
@@ -270,38 +271,11 @@ func (u *UI) drawDoc(p *core.Pane, d *doc, r rect, focused bool) {
 		u.para(r.Min.X+u.dp(14), r.Min.Y+u.dp(14), r.Dx()-u.dp(28), d.err, 12.5, sans, u.t.dim, 6)
 		return
 	}
-	if line, ok := u.gotos[d.path]; ok && d.loaded {
-		delete(u.gotos, d.path)
-		if line > 0 {
-			d.buf.MoveTo(edit.Pos{Line: line - 1}, false)
-			d.y = -1 << 20 // centered below
-			d.follow = true
-		}
+	if u.takeGoto(d) {
+		d.y = -1 << 20 // centered below
 	}
 	if d.conflict {
-		bar := image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+u.dp(36))
-		u.fill(bar, mix(u.t.term, u.t.attention, 0.14))
-		y, right := bar.Min.Y+bar.Dy()/2, bar.Max.X-u.dp(8)
-		right -= u.buttonWidth("Overwrite it")
-		u.button("overwrite", right, y, "Overwrite it", false, func() {
-			u.async(func() func() {
-				f, err := files.Read(d.path)
-				return func() {
-					if err == nil {
-						u.write(d, f.Version)
-					}
-				}
-			})
-		})
-		right -= u.buttonWidth("Load it") + u.dp(6)
-		u.button("reload", right, y, "Load it", true, func() {
-			u.async(func() func() {
-				f, err := files.Read(d.path)
-				return func() { d.load(f, err) }
-			})
-		})
-		u.str(bar.Min.X+u.dp(12), y, "The file changed on disk.", 12, sans, u.t.text, right-bar.Min.X-u.dp(20))
-		r.Min.Y = bar.Max.Y
+		r.Min.Y = u.conflictBar(d, r)
 	}
 	u.colorize(d)
 	g := u.grid(float32(u.core.Config.FontSize))
@@ -427,11 +401,57 @@ func (u *UI) drawDoc(p *core.Pane, d *doc, r rect, focused bool) {
 		}
 	})
 	u.thumb(r, d.y, r.Dy(), total)
+	u.drawDocFind(d, r)
+}
+
+func (u *UI) drawDocFind(d *doc, r rect) {
 	if d.find != nil {
 		u.drawFind(r, d.find, "", func(int) {}, func() { d.find, u.input = nil, nil })
 		// In a file, Enter goes forward.
 		d.find.enter = func(shift bool) { d.buf.Find(d.find.text(), shift); d.follow = true }
 	}
+}
+
+// takeGoto moves to the line a file was opened at, if any.
+func (u *UI) takeGoto(d *doc) bool {
+	line, ok := u.gotos[d.path]
+	if !ok || !d.loaded {
+		return false
+	}
+	delete(u.gotos, d.path)
+	if line > 0 {
+		d.buf.MoveTo(edit.Pos{Line: line - 1}, false)
+		d.follow = true
+	}
+	return line > 0
+}
+
+// conflictBar asks what to do with a file that something else changed, and
+// returns where it ends.
+func (u *UI) conflictBar(d *doc, r rect) int {
+	bar := image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+u.dp(36))
+	u.fill(bar, mix(u.t.term, u.t.attention, 0.14))
+	y, right := bar.Min.Y+bar.Dy()/2, bar.Max.X-u.dp(8)
+	right -= u.buttonWidth("Overwrite it")
+	u.button("overwrite", right, y, "Overwrite it", false, func() {
+		u.async(func() func() {
+			f, err := files.Read(d.path)
+			return func() {
+				if err == nil {
+					u.write(d, f.Version)
+				}
+			}
+		})
+	})
+	right -= u.buttonWidth("Load it") + u.dp(6)
+	u.button("reload", right, y, "Load it", true, func() {
+		u.async(func() func() {
+			f, err := files.Read(d.path)
+			return func() { d.load(f, err) }
+		})
+	})
+	u.str(bar.Min.X+u.dp(12), y, "The file changed on disk.", 12, sans, u.t.text, right-bar.Min.X-u.dp(20))
+	return bar.Max.Y
 }
 
 // code draws a line with its syntax colors.
@@ -537,6 +557,9 @@ func (u *UI) editorText(p *core.Pane, s string, pasted bool) {
 	if d := u.activeDoc(p); d != nil {
 		if md := isMarkdown(d.path); md && d.view == mdPreview {
 			return // typing out of sight
+		} else if md && u.hasPage(d) {
+			u.pageText(d, s, pasted)
+			return
 		} else if text := d.buf.Selected(); md && pasted && text != "" && webAddress.MatchString(s) {
 			s = "[" + text + "](" + s + ")"
 		}
@@ -556,6 +579,10 @@ func (u *UI) editorKey(p *core.Pane, chord string) {
 	md := isMarkdown(d.path)
 	if md && d.view == mdPreview {
 		u.previewKey(p, d, chord)
+		return
+	}
+	if md && u.hasPage(d) {
+		u.pageKey(p, d, chord)
 		return
 	}
 	d.follow = true
