@@ -1,0 +1,28 @@
+#!/bin/sh
+# Runs the real claude with Termide's hooks and window tools, in addition to the
+# user's own.
+real=
+IFS=:
+for dir in $PATH; do
+  if [ "$dir" != "$TERMIDE_SHIMS" ] && [ -x "$dir/claude" ]; then
+    real=$dir/claude
+    break
+  fi
+done
+unset IFS
+if [ -z "$real" ]; then
+  echo "claude: command not found" >&2
+  exit 127
+fi
+
+case "$1" in
+  mcp|plugin|plugins|update|upgrade|install|doctor|auth|agents|setup-token|ultrareview|config|auto-mode|attach|logs|stop|rm|project|gateway)
+    exec "$real" "$@" ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    --settings|--settings=*|--version|-v|--help|-h) exec "$real" "$@" ;;
+  esac
+done
+# --mcp-config takes several values, so it needs an option after it.
+exec "$real" --mcp-config "$TERMIDE_CLAUDE_MCP" --settings "$TERMIDE_CLAUDE_SETTINGS" "$@"

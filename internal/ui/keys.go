@@ -1,0 +1,343 @@
+package ui
+
+import (
+	"strings"
+
+	"gioui.org/io/key"
+
+	"github.com/ermos/termide/internal/core"
+	"github.com/ermos/termide/internal/git"
+)
+
+type command struct {
+	title string
+	keys  string // modifiers in the order ctrl alt shift cmd, then the key
+	run   func(u *UI)
+}
+
+var commands []command
+
+func init() {
+	focus := func(d core.Direction) func(*UI) { return func(u *UI) { u.input = nil; u.core.MoveFocus(d) } }
+	move := func(d core.Direction) func(*UI) { return func(u *UI) { u.core.MoveWindow(d) } }
+	onTab := func(fn func(u *UI, t *core.Tab)) func(*UI) {
+		return func(u *UI) {
+			if t := u.core.Tab(); t != nil {
+				u.input = nil
+				fn(u, t)
+			}
+		}
+	}
+	commands = []command{
+		{"Scratch terminal", "cmd+e", onTab(func(u *UI, _ *core.Tab) { u.core.ToggleScratch() })},
+		{"Run a command in a temporary window…", "cmd+r", (*UI).openQuick},
+		{"Float or tile the window", "cmd+g", onTab(func(u *UI, _ *core.Tab) { u.core.ToggleFloat() })},
+		{"Send the window to the shelf", "cmd+m", onTab(func(u *UI, t *core.Tab) { u.core.Shelve(t.Focus) })},
+		{"Bring back the last window from the shelf", "cmd+u", onTab(func(u *UI, _ *core.Tab) { u.core.Unshelve() })},
+		{"Maximize the window", "shift+cmd+enter", (*UI).toggleZoom},
+
+		{"New agent…", "shift+cmd+a", (*UI).newAgent},
+		{"Go to the next agent that needs you", "cmd+j", func(u *UI) {
+			if u.input = nil; !u.core.NextAttention() {
+				u.say("No agent needs you")
+			}
+		}},
+		{"Agent overview", "shift+cmd+m", func(u *UI) { u.toggle(&overview{message: newField("Send to every idle agent")}) }},
+		{"Ask an agent about the selection…", "cmd+l", (*UI).askSelection},
+		{"Send the review comments to the agent", "cmd+enter", (*UI).sendComments},
+		{"Fix the last failed command with an agent", "shift+cmd+e", func(u *UI) {
+			if p := u.core.FocusedPane(); p != nil && p.Kind == core.Terminal {
+				u.fix(p)
+			}
+		}},
+
+		{"Command palette", "shift+cmd+p", func(u *UI) { u.toggle(newPalette(u, false)) }},
+		{"Open file…", "cmd+p", func(u *UI) { u.toggle(newPalette(u, true)) }},
+		{"New tab", "cmd+t", func(u *UI) { u.input = nil; u.core.OpenTab("", "") }},
+		{"Split right", "cmd+d", func(u *UI) { u.input = nil; u.core.Split(core.Row, "", "") }},
+		{"Split down", "shift+cmd+d", func(u *UI) { u.input = nil; u.core.Split(core.Col, "", "") }},
+		{"Close the file or window", "cmd+w", (*UI).closeCurrent},
+		{"Close the tab", "shift+cmd+w", onTab(func(u *UI, t *core.Tab) { u.closeTab(t) })},
+		{"Focus the window on the left", "alt+cmd+left", focus(core.Left)},
+		{"Focus the window on the right", "alt+cmd+right", focus(core.Right)},
+		{"Focus the window above", "alt+cmd+up", focus(core.Up)},
+		{"Focus the window below", "alt+cmd+down", focus(core.Down)},
+		{"Move the window left", "alt+shift+cmd+left", move(core.Left)},
+		{"Move the window right", "alt+shift+cmd+right", move(core.Right)},
+		{"Move the window up", "alt+shift+cmd+up", move(core.Up)},
+		{"Move the window down", "alt+shift+cmd+down", move(core.Down)},
+		{"Next tab", "ctrl+tab", func(u *UI) { u.input = nil; u.core.CycleTab(1) }},
+		{"Previous tab", "ctrl+shift+tab", func(u *UI) { u.input = nil; u.core.CycleTab(-1) }},
+		{"Rename the tab…", "", (*UI).renameTab},
+		{"Type in every terminal of the tab", "alt+cmd+i", func(u *UI) { u.broadcast = !u.broadcast }},
+
+		{"Find", "cmd+f", (*UI).openFind},
+		{"Clear the terminal", "cmd+k", func(u *UI) {
+			if p := u.core.FocusedPane(); p != nil && p.Screen != nil {
+				p.Screen.Clear()
+			}
+		}},
+		{"Save the file", "cmd+s", (*UI).save},
+		{"Increase the font size", "cmd+=", func(u *UI) { u.fontSize(1) }},
+		{"Decrease the font size", "cmd+-", func(u *UI) { u.fontSize(-1) }},
+		{"Reset the font size", "cmd+0", func(u *UI) { u.fontSize(0) }},
+
+		{"Toggle the sidebar", "cmd+b", func(u *UI) { u.sidebar = !u.sidebar }},
+		{"Show agents", "ctrl+shift+a", func(u *UI) { u.show(viewAgents) }},
+		{"Show files", "shift+cmd+x", func(u *UI) { u.show(viewFiles) }},
+		{"Show changes", "ctrl+shift+g", func(u *UI) { u.show(viewChanges) }},
+		{"Search in the project", "shift+cmd+f", func(u *UI) { u.show(viewSearch); u.input = u.query; u.query.buf.SelectAll() }},
+		{"Toggle full screen", "ctrl+cmd+f", func(u *UI) { u.win.ToggleFullscreen() }},
+		{"Switch between the dark and light themes", "", (*UI).switchTheme},
+		{"Open settings (config.json)", "cmd+,", func(u *UI) { u.openFile(u.core.Store.Path(), 0) }},
+		{"Remove this worktree…", "", (*UI).removeWorktree},
+		{"Quit", "cmd+q", (*UI).Quit},
+	}
+}
+
+var keyWords = map[key.Name]string{
+	key.NameReturn: "enter", key.NameEnter: "enter", key.NameEscape: "escape", key.NameTab: "tab", key.NameSpace: "space",
+	key.NameLeftArrow: "left", key.NameRightArrow: "right", key.NameUpArrow: "up", key.NameDownArrow: "down",
+	key.NameHome: "home", key.NameEnd: "end", key.NamePageUp: "pageup", key.NamePageDown: "pagedown",
+	key.NameDeleteBackward: "backspace", key.NameDeleteForward: "delete",
+}
+
+func chordOf(e key.Event) string {
+	var b strings.Builder
+	for _, m := range []struct {
+		mod  key.Modifiers
+		name string
+	}{{key.ModCtrl, "ctrl+"}, {key.ModAlt, "alt+"}, {key.ModShift, "shift+"}, {key.ModCommand, "cmd+"}} {
+		if e.Modifiers.Contain(m.mod) {
+			b.WriteString(m.name)
+		}
+	}
+	name, ok := keyWords[e.Name]
+	if !ok {
+		name = strings.ToLower(string(e.Name))
+	}
+	return b.String() + name
+}
+
+// digitRow holds what the keys 1 to 9 give without Shift on a French keyboard.
+var digitRow = []rune("&é\"'(§è!ç")
+
+func (u *UI) key(e key.Event) {
+	switch e.Name {
+	case key.NameAlt, key.NameCommand, key.NameCtrl, key.NameShift:
+		m := map[key.Name]key.Modifiers{key.NameAlt: key.ModAlt, key.NameCommand: key.ModCommand, key.NameCtrl: key.ModCtrl, key.NameShift: key.ModShift}[e.Name]
+		if u.mods &^= m; e.State == key.Press {
+			u.mods |= m
+		}
+		return
+	}
+	if e.State != key.Press {
+		return
+	}
+	u.flushText()
+	if u.composing {
+		return
+	}
+	chord := chordOf(e)
+	if u.overlay != nil {
+		u.overlayKey(chord)
+		return
+	}
+	alias := map[string]string{"shift+cmd++": "cmd+=", "shift+cmd+=": "cmd+=", "cmd++": "cmd+=", "cmd+à": "cmd+0", "shift+cmd+]": "ctrl+tab", "shift+cmd+[": "ctrl+shift+tab"}
+	name := chord
+	if a, ok := alias[chord]; ok {
+		name = a
+	}
+	for i := range commands {
+		if c := &commands[i]; c.keys == name && c.keys != "" {
+			c.run(u)
+			return
+		}
+	}
+	if rest, ok := strings.CutPrefix(chord, "cmd+"); ok {
+		for i, r := range digitRow {
+			if rest == string(r) || rest == string(rune('1'+i)) {
+				if n := len(u.core.Tabs); i == 8 && n > 0 {
+					u.focusPane(u.core.Tabs[n-1].Focus)
+				} else if i < n {
+					u.focusPane(u.core.Tabs[i].Focus)
+				}
+				return
+			}
+		}
+	}
+	if u.input != nil {
+		u.fieldKey(u.input, chord)
+		return
+	}
+	p := u.core.FocusedPane()
+	if p == nil {
+		return
+	}
+	if p.Kind == core.Editor {
+		u.editorKey(p, chord)
+	} else {
+		u.terminalKey(p, e, chord)
+	}
+}
+
+// text delivers typed or pasted text to whatever has the keyboard.
+func (u *UI) text(s string, pasted bool) {
+	f := u.input
+	if u.overlay != nil {
+		f = u.overlay.field()
+		if f == nil {
+			return
+		}
+	}
+	if f != nil {
+		if !f.multi {
+			s = strings.ReplaceAll(strings.TrimRight(s, "\r\n"), "\n", " ")
+		}
+		f.insert(s)
+		return
+	}
+	p := u.core.FocusedPane()
+	switch {
+	case p == nil:
+	case p.Kind == core.Editor:
+		u.editorText(p, s)
+	case p.Session == nil:
+	case pasted:
+		u.send(p, p.Screen.EncodePaste(s))
+	default:
+		u.send(p, s)
+	}
+}
+
+var symbols = strings.NewReplacer(
+	"ctrl+", "⌃", "alt+", "⌥", "shift+", "⇧", "cmd+", "⌘", "enter", "↩", "left", "←", "right", "→", "up", "↑", "down", "↓", "tab", "⇥",
+)
+
+func pretty(keys string) string {
+	out := symbols.Replace(keys)
+	return strings.ToUpper(out)
+}
+
+/* Actions */
+
+func (u *UI) show(v view) {
+	if u.sidebar && u.view == v {
+		u.sidebar = false
+		return
+	}
+	u.sidebar, u.view = true, v
+	u.stale.Store(true)
+}
+
+func (u *UI) fontSize(step int) {
+	size := &u.core.Config.FontSize
+	if *size += step; step == 0 {
+		*size = 13
+	}
+	*size = min(max(*size, 8), 40)
+}
+
+func (u *UI) switchTheme() {
+	next := "light"
+	if u.core.Config.Theme == "light" {
+		next = "dark"
+	}
+	u.core.SetTheme(next)
+	if u.t = dark; next == "light" {
+		u.t = light
+	}
+	for _, d := range u.docs {
+		d.colored = -1
+	}
+	clear(u.diffs)
+}
+
+func (u *UI) closeCurrent() {
+	p := u.core.FocusedPane()
+	if p == nil {
+		return
+	}
+	u.input = nil
+	if p.Kind == core.Editor && len(p.Files) > 0 {
+		u.closeFile(p, p.Active)
+		return
+	}
+	u.closePane(p)
+}
+
+// fix hands a failed command over to an agent.
+func (u *UI) fix(p *core.Pane) {
+	cmd := p.Screen.LastCommand()
+	if cmd.Code == 0 || cmd.Running {
+		u.say("The last command did not fail")
+		return
+	}
+	text := cmd.Text
+	if text == "" {
+		text = p.Command
+	}
+	p.Hint = nil
+	prompt := "The command `" + text + "` failed with exit code " + itoa(cmd.Code) + " in " + p.CWD +
+		". Find the cause and fix it.\n\nEnd of its output:\n```\n" + p.Screen.CommandOutput(150) + "\n```"
+	u.toAgent(prompt)
+}
+
+// toAgent sends a prompt to the current agent, or offers to start one.
+func (u *UI) toAgent(prompt string) {
+	id := u.core.TargetAgent()
+	if id == "" {
+		d := u.agentDialog()
+		d.prompt.set(prompt)
+		u.overlay = d
+		return
+	}
+	u.try(func() error { return u.core.Prompt(id, prompt) })
+	u.focusPane(id)
+}
+
+func (u *UI) askSelection() {
+	p := u.core.FocusedPane()
+	if p == nil {
+		return
+	}
+	if p.Kind == core.Editor {
+		u.comment(p)
+		return
+	}
+	if text := u.selected(p); text != "" {
+		u.askAbout(text)
+	} else {
+		u.say("Select text in a terminal or a file first")
+	}
+}
+
+func (u *UI) askAbout(text string) {
+	u.ask("What should the agent do with this selection?", "", func(q string) {
+		u.toAgent(strings.TrimSpace(q + "\n\n```\n" + text + "\n```"))
+	})
+}
+
+func (u *UI) removeWorktree() {
+	root := u.core.Root
+	u.async(func() func() {
+		list, err := git.Worktrees(root)
+		return func() {
+			main := ""
+			linked := false
+			for _, w := range list {
+				if w.Main {
+					main = w.Path
+				}
+				linked = linked || w.Path == root && !w.Main
+			}
+			if err != nil || !linked || main == "" {
+				u.say("The current project is not a linked worktree")
+				return
+			}
+			u.confirm("Remove this worktree?", u.core.Short(root)+" is deleted from the disk. Its branch is kept. Git refuses if there are changes that are not committed.", "Remove", func() {
+				u.try(func() error { return git.RemoveWorktree(main, root, false) })
+			})
+		}
+	})
+}

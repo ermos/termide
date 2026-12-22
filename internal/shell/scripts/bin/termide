@@ -1,0 +1,10 @@
+#!/bin/sh
+case "$1" in
+  open|notify|hook|mcp) exec "$TERMIDE_BIN" "$@" ;;
+esac
+cat >&2 <<'USAGE'
+usage:
+  termide open <file>[:line]   open a file in the editor next to this terminal
+  termide notify <message>     send a desktop notification
+USAGE
+exit 2

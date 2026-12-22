@@ -1,0 +1,376 @@
+package ui
+
+import (
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"gioui.org/f32"
+	"gioui.org/gpu/headless"
+	"gioui.org/io/event"
+	"gioui.org/io/input"
+	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+
+	"github.com/ermos/termide/internal/core"
+)
+
+type fakeWindow struct{ closed bool }
+
+func (*fakeWindow) Invalidate()       {}
+func (*fakeWindow) ToggleFullscreen() {}
+func (w *fakeWindow) Close()          { w.closed = true }
+
+// driver uses the interface like a person would, without a window. It holds the
+// lock of core except during its steps, so that tests can look at the state.
+type driver struct {
+	*UI
+	t      *testing.T
+	home   string
+	win    *fakeWindow
+	router input.Router
+	frame  op.Ops
+	size   image.Point
+	gpu    *headless.Window
+}
+
+func newDriver(t *testing.T, home string) *driver {
+	t.Helper()
+	if home == "" {
+		home, _ = filepath.EvalSymlinks(t.TempDir())
+		t.Setenv("HOME", home)
+		// A shell that writes its history while it ends would disturb TempDir.
+		if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte("unset HISTFILE\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data := os.Getenv("TERMIDE_HOME")
+	if data == "" {
+		data = filepath.Join(home, ".termide")
+	}
+	c, err := core.New(data, home, os.Getenv("TERMIDE_TEST_BIN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Config.Shell = "/bin/zsh"
+	d := &driver{t: t, home: home, win: &fakeWindow{}, size: image.Pt(1440*2, 900*2)}
+	if d.UI, err = New(c, d.win); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	c.Lock()
+	t.Cleanup(func() {
+		c.Unlock()
+		c.Stop()
+	})
+	d.step()
+	d.wait("the shell", func() bool { return strings.TrimSpace(d.focused().Screen.Tail(3)) != "" })
+	return d
+}
+
+func (d *driver) focused() *core.Pane { return d.core.FocusedPane() }
+
+func (d *driver) sleep(t time.Duration) {
+	d.core.Unlock()
+	defer d.core.Lock()
+	time.Sleep(t)
+}
+
+func (d *driver) step(events ...event.Event) {
+	d.core.Unlock()
+	defer d.core.Lock()
+	d.router.Queue(events...)
+	for range 2 { // the second frame shows the effect of the events
+		d.frame.Reset()
+		d.Frame(layout.Context{
+			Constraints: layout.Exact(d.size), Metric: unit.Metric{PxPerDp: 2, PxPerSp: 2},
+			Now: time.Now(), Source: d.router.Source(), Ops: &d.frame,
+		})
+		d.router.Frame(&d.frame)
+	}
+}
+
+func (d *driver) wait(what string, ok func() bool) {
+	d.t.Helper()
+	d.within(10*time.Second, what, ok)
+}
+
+func (d *driver) within(limit time.Duration, what string, ok func() bool) {
+	d.t.Helper()
+	for end := time.Now().Add(limit); time.Now().Before(end); d.sleep(20 * time.Millisecond) {
+		d.step()
+		if ok() {
+			return
+		}
+	}
+	d.shot("timeout")
+	d.t.Fatalf("timed out: %s", what)
+}
+
+// press uses the notation of the command table, such as shift+cmd+p.
+func (d *driver) press(chord string) {
+	parts := strings.Split(chord, "+")
+	e := key.Event{Name: key.Name(strings.ToUpper(parts[len(parts)-1])), State: key.Press}
+	for n, word := range keyWords {
+		if word == parts[len(parts)-1] && n != key.NameEnter {
+			e.Name = n
+		}
+	}
+	for _, m := range parts[:len(parts)-1] {
+		e.Modifiers |= map[string]key.Modifiers{"ctrl": key.ModCtrl, "alt": key.ModAlt, "shift": key.ModShift, "cmd": key.ModCommand}[m]
+	}
+	d.step(e)
+}
+
+func (d *driver) typeText(s string) { d.step(key.EditEvent{Text: s}) }
+
+func (d *driver) enter(s string) { d.typeText(s); d.press("enter") }
+
+func (d *driver) mouseAt(kind pointer.Kind, p image.Point, b pointer.Buttons, mods key.Modifiers) {
+	d.step(pointer.Event{Kind: kind, Source: pointer.Mouse, Position: f32.Pt(float32(p.X), float32(p.Y)), Buttons: b, Modifiers: mods, Time: time.Since(time.Time{})})
+}
+
+func (d *driver) area(id string) rect {
+	d.t.Helper()
+	d.step() // what loaded since the last frame
+	for i := len(d.hits) - 1; i >= 0; i-- {
+		if strings.HasPrefix(d.hits[i].id, id) {
+			return d.hits[i].r
+		}
+	}
+	d.shot("missing")
+	d.t.Fatalf("nothing on screen is called %q", id)
+	return rect{}
+}
+
+func middle(r rect) image.Point { return r.Min.Add(r.Max).Div(2) }
+
+func (d *driver) click(id string) {
+	d.t.Helper()
+	p := middle(d.area(id))
+	d.mouseAt(pointer.Move, p, 0, 0)
+	d.mouseAt(pointer.Press, p, pointer.ButtonPrimary, 0)
+	d.mouseAt(pointer.Release, p, 0, 0)
+}
+
+func (d *driver) drag(from, to image.Point) {
+	d.mouseAt(pointer.Move, from, 0, 0)
+	d.mouseAt(pointer.Press, from, pointer.ButtonPrimary, 0)
+	d.mouseAt(pointer.Move, from.Add(to).Div(2), pointer.ButtonPrimary, 0)
+	d.mouseAt(pointer.Move, to, pointer.ButtonPrimary, 0)
+	d.mouseAt(pointer.Release, to, 0, 0)
+}
+
+// shot saves what is on screen when TERMIDE_SHOTS names a folder.
+func (d *driver) shot(name string) {
+	dir := os.Getenv("TERMIDE_SHOTS")
+	if dir == "" {
+		return
+	}
+	if d.gpu == nil {
+		w, err := headless.NewWindow(d.size.X, d.size.Y)
+		if err != nil {
+			d.t.Logf("no GPU: %v", err)
+			return
+		}
+		d.gpu = w
+		d.t.Cleanup(w.Release)
+	}
+	d.step()
+	img := image.NewRGBA(rect{Max: d.size})
+	if err := d.gpu.Frame(&d.frame); err != nil {
+		d.t.Error(err)
+	}
+	_ = d.gpu.Screenshot(img)
+	f, err := os.Create(filepath.Join(dir, name+".png"))
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := png.Encode(f, img); err != nil {
+		d.t.Error(err)
+	}
+}
+
+func TestWindows(t *testing.T) {
+	d := newDriver(t, "")
+	d.enter("printf '\\e[1;32mbold\\e[0m \\e[38;5;208morange\\e[0m \\e[7mreverse\\e[0m ⏺ ⎿ ✳ 🚀 👨‍👩‍👧 中文 é → ❯ ⠋⠙\\n╭──┬──╮\\n│▌▐│██│\\n├━━┿══┤\\n╰──┴──╯\\n░▒▓█▇▆▅▄▃▂▁\\n'; false")
+	d.wait("the failure", func() bool { return d.focused().Hint != nil })
+	d.shot("1-terminal")
+
+	first := d.focused()
+	d.press("cmd+d")
+	d.press("shift+cmd+d")
+	d.press("cmd+e")
+	tab := d.core.Tab()
+	if len(tab.Root.Panes()) != 3 || len(tab.Floats) != 1 {
+		t.Fatalf("tiles %v, floats %d", tab.Root.Panes(), len(tab.Floats))
+	}
+	d.enter("echo from scratch")
+	d.wait("the scratch terminal", func() bool { return strings.Contains(d.focused().Screen.Tail(5), "\nfrom scratch") })
+	d.sleep(300 * time.Millisecond)
+	d.shot("2-scratch")
+
+	// Floating windows move and resize with the mouse.
+	head := d.area("head:" + tab.Scratch)
+	before := tab.Floats[0].Rect
+	d.drag(middle(head), middle(head).Add(image.Pt(200, 100)))
+	if after := tab.Floats[0].Rect; after.X <= before.X || after.Y <= before.Y || after.W != before.W {
+		t.Errorf("moved from %v to %v", before, after)
+	}
+	d.press("cmd+e")
+	if len(tab.Floats) != 0 {
+		t.Error("the scratch terminal is still there")
+	}
+
+	d.press("cmd+r")
+	d.enter("echo quick; exit_with() { return 4 }; exit_with")
+	quick := d.focused()
+	d.wait("the quick command", func() bool { return quick.Finished })
+	d.shot("3-quick")
+	d.press("enter")
+	if d.core.Panes[quick.ID] != nil {
+		t.Error("Enter must close a finished quick command")
+	}
+
+	d.press("alt+cmd+left")
+	if d.focused() != first {
+		t.Error("focus did not move left")
+	}
+	d.press("cmd+m")
+	if len(tab.Shelf) != 1 {
+		t.Error("the window is not in the shelf")
+	}
+	d.click("chip:" + first.ID)
+	if d.focused() != first || len(tab.Floats) != 1 {
+		t.Error("the chip did not bring the window back")
+	}
+}
+
+func TestTerminalInput(t *testing.T) {
+	d := newDriver(t, "")
+	p := d.focused()
+	// A dead key: the accent shows while composing, and only the result is sent.
+	d.typeText("echo t")
+	d.step(key.EditEvent{Text: "^"}, key.CompositionEvent{Start: 0, End: 1})
+	d.step(key.EditEvent{Text: "ê"}, key.CompositionEvent{Start: -1, End: -1})
+	d.enter("te $((40+2))")
+	d.wait("the echo", func() bool { return strings.Contains(p.Screen.Tail(5), "\ntête 42") })
+
+	d.enter("cat -v")
+	d.wait("cat", func() bool { return p.Screen.LastCommand().Running })
+	for _, k := range []string{"up", "alt+left", "shift+tab", "ctrl+a"} {
+		d.press(k)
+	}
+	d.press("enter")
+	d.wait("the keys", func() bool { return strings.Count(p.Screen.Tail(5), "^[[A^[b^[[Z^A") == 2 })
+	d.press("ctrl+c") // only once cat runs: the shell ignores it before
+	d.wait("the interrupt", func() bool { return !p.Screen.LastCommand().Running })
+
+	d.enter("clear; seq 1 500; echo 'https://example.com/a?b=1.'")
+	d.wait("the numbers", func() bool { return strings.Contains(p.Screen.Tail(3), "\nhttps://example") })
+	pv := d.paneView(p.ID)
+	g := d.grid(float32(d.core.Config.FontSize))
+	cell := func(x, y int) image.Point {
+		return pv.content.Min.Add(image.Pt(x*g.w+g.w/2, y*g.h+g.h/2))
+	}
+	f := p.Screen.View(0, nil)
+	d.drag(cell(0, f.CursorY-3), cell(2, f.CursorY-2))
+	if got := d.selected(p); got != "499\n500" {
+		t.Errorf("selected %q", got)
+	}
+	if l := d.linkAt(p, pv.sel.to); l.target != "" {
+		t.Errorf("unexpected link %+v", l)
+	}
+	d.mouseAt(pointer.Move, cell(12, f.CursorY-1), 0, key.ModCommand)
+	if pv.link.target != "https://example.com/a?b=1" {
+		t.Errorf("link %+v", pv.link)
+	}
+
+	d.press("cmd+f")
+	d.typeText("123")
+	d.shot("4-find")
+	if len(pv.matches) != 1 || pv.anchor < 0 {
+		t.Errorf("matches %v, anchor %d", pv.matches, pv.anchor)
+	}
+	d.press("escape")
+	d.typeText("x")
+	if pv.anchor >= 0 {
+		t.Error("typing must go back to the bottom")
+	}
+}
+
+func TestEditor(t *testing.T) {
+	d := newDriver(t, "")
+	dir := filepath.Join(d.home, "project")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "main.go")
+	src := "package main\n\nimport \"fmt\"\n\n// main says hello.\nfunc main() {\n\tfmt.Println(\"héllo 中\", 42)\n}\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.enter("cd project && git init -q && git add . && git -c user.name=t -c user.email=t commit -qm init; cat main.go:7")
+	d.wait("the project", func() bool { return d.core.Root == dir && d.git != nil && len(d.tree[dir]) == 1 })
+	d.press("cmd+p")
+	d.wait("the list of files", func() bool { return len(d.overlay.(*palette).shown) == 1 })
+	d.press("enter")
+	d.wait("the file", func() bool { return d.docs[path] != nil && d.docs[path].loaded })
+	d.press("cmd+f")
+	d.typeText("42")
+	d.press("escape")
+	d.typeText("43")
+	d.press("cmd+z") // brings the selection back too
+	d.typeText("44")
+	d.press("cmd+s")
+	d.wait("the save", func() bool { return !d.docs[path].modified() })
+	if got, _ := os.ReadFile(path); string(got) != strings.Replace(src, "42", "44", 1) {
+		t.Errorf("saved %q", got)
+	}
+
+	d.press("ctrl+shift+g")
+	d.wait("the change", func() bool { return len(d.git.Changes) == 1 })
+	d.click("change:main.go")
+	d.wait("the diff", func() bool { v := d.diffs[d.focused().Files[1]]; return v != nil && v.loaded })
+	d.click("diff:")
+	d.press("cmd+l")
+	d.enter("Why this number?")
+	d.shot("5-diff")
+	if len(d.comments) != 1 || !strings.HasSuffix(d.comments[0].path, "main.go") {
+		t.Errorf("comments %+v", d.comments)
+	}
+	d.press("cmd+enter")
+	dialog, ok := d.overlay.(*agentDialog)
+	if !ok || !strings.Contains(dialog.prompt.text(), "main.go:") || !strings.Contains(dialog.prompt.text(), "Why this number?") {
+		t.Fatalf("comments must go to a new agent when there is none: %+v", d.overlay)
+	}
+	d.shot("6-new-agent")
+	d.press("escape")
+
+	// A change made elsewhere shows up, unless it would lose what was typed.
+	if err := os.WriteFile(path, []byte("changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.wait("the new content", func() bool { return d.docs[path].buf.Text() == "changed\n" })
+	d.click("file:" + d.focused().ID + ":0")
+	d.typeText("mine ")
+	if err := os.WriteFile(path, []byte("theirs\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.wait("the conflict", func() bool { return d.docs[path].conflict })
+	d.press("cmd+s")
+	d.wait("the refusal", func() bool { return d.toast != "" })
+	if got, _ := os.ReadFile(path); string(got) != "theirs\n" {
+		t.Errorf("overwrote a change made by someone else: %q", got)
+	}
+}

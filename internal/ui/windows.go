@@ -1,0 +1,676 @@
+package ui
+
+import (
+	"fmt"
+	"image"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"gioui.org/io/pointer"
+
+	"github.com/ermos/termide/internal/agent"
+	"github.com/ermos/termide/internal/core"
+)
+
+const (
+	barHeight = 38
+	gap       = 6
+	glowTime  = 1400 * time.Millisecond
+)
+
+// place turns fractions of the window area into pixels, minus the gaps.
+func (u *UI) place(r core.Rect, inset int) rect {
+	area := u.main.Inset(u.dp(gap / 2))
+	w, h := float32(area.Dx()), float32(area.Dy())
+	return image.Rect(
+		area.Min.X+int(r.X*w), area.Min.Y+int(r.Y*h),
+		area.Min.X+int((r.X+r.W)*w), area.Min.Y+int((r.Y+r.H)*h),
+	).Inset(inset)
+}
+
+func (u *UI) drawWindows() {
+	t := u.core.Tab()
+	if t == nil {
+		return
+	}
+	u.forget()
+	u.within(u.main, func() {
+		tiles, dividers := t.Rects()
+		for _, id := range t.Root.Panes() {
+			if r, ok := tiles[id]; ok {
+				u.drawWindow(t, id, u.place(r, u.dp(gap)/2), nil)
+			}
+		}
+		for i, d := range dividers {
+			u.divider(i, d)
+		}
+		for _, f := range slices.Clone(t.Floats) {
+			u.drawWindow(t, f.Pane, u.place(f.Rect, 0), f)
+		}
+	})
+}
+
+// forget drops the state of closed windows.
+func (u *UI) forget() {
+	for id := range u.panes {
+		if u.core.Panes[id] == nil {
+			delete(u.panes, id)
+		}
+	}
+	used := map[string]bool{}
+	diffs := map[core.File]bool{}
+	for _, p := range u.core.Panes {
+		for _, f := range p.Files {
+			used[f.Path] = used[f.Path] || !f.Diff()
+			diffs[f] = f.Diff()
+		}
+	}
+	for path, d := range u.docs {
+		if !used[path] && !d.modified() {
+			delete(u.docs, path)
+		}
+	}
+	for f := range u.diffs {
+		if !diffs[f] {
+			delete(u.diffs, f)
+		}
+	}
+}
+
+// animate moves what is shown towards the place of a window.
+func (u *UI) animate(p *core.Pane, pv *paneView, target rect) rect {
+	goal := [4]float32{float32(target.Min.X), float32(target.Min.Y), float32(target.Max.X), float32(target.Max.Y)}
+	if !pv.placed {
+		pv.placed = true
+		pv.shown = goal
+		if owner := u.panes[p.Owner]; owner != nil && owner.placed {
+			pv.shown = owner.shown // it comes out of the agent that opened it
+		} else {
+			c := target.Min.Add(target.Max).Div(2)
+			s := target.Size().Mul(47).Div(100)
+			pv.shown = [4]float32{float32(c.X - s.X), float32(c.Y - s.Y), float32(c.X + s.X), float32(c.Y + s.Y)}
+		}
+	}
+	moving := false
+	for i := range goal {
+		d := goal[i] - pv.shown[i]
+		if abs(d) < 1 || u.captured != nil {
+			pv.shown[i] = goal[i]
+			continue
+		}
+		pv.shown[i] += d * 0.32
+		moving = true
+	}
+	if moving {
+		u.after(0)
+	}
+	s := pv.shown
+	return image.Rect(int(s[0]), int(s[1]), int(s[2]), int(s[3]))
+}
+
+func (u *UI) focusPane(id string) {
+	u.input = nil
+	if u.core.Tab() == nil || u.core.Tab().Focus != id {
+		u.core.Focus(id)
+	}
+}
+
+func (u *UI) drawWindow(t *core.Tab, id string, target rect, f *core.Float) {
+	p := u.core.Panes[id]
+	if p == nil {
+		return
+	}
+	pv := u.paneView(id)
+	r := u.animate(p, pv, target)
+	focused := t.Focus == id
+	if f != nil {
+		u.shadow(r, 9)
+	}
+	bg := u.t.term
+	u.round(r, 9, bg)
+	u.hit(hit{r: r, id: "win:" + id, press: func(pointer.Event, int) { u.focusPane(id) }, scroll: func(pointer.Event) {}})
+
+	head := u.dp(28)
+	u.rounded(r, 9, func() {
+		u.drawHeader(t, p, image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+head), focused, f)
+		body := image.Rect(r.Min.X, r.Min.Y+head, r.Min.X+target.Dx(), r.Min.Y+target.Dy())
+		if p.Kind == core.Editor {
+			u.drawEditor(p, pv, body, focused)
+			return
+		}
+		if h := u.footer(p, body); h > 0 {
+			body.Max.Y -= h
+		}
+		u.drawTerminal(p, pv, body, focused)
+		if pv.find != nil {
+			status := "none"
+			if n := len(pv.matches); n > 0 {
+				status = fmt.Sprintf("%d of %d", pv.match+1, n)
+			} else if pv.find.text() == "" {
+				status = ""
+			}
+			pv.find.change = func() { u.updateFind(p, pv) }
+			u.drawFind(body, pv.find, status, func(step int) { u.nextMatch(p, pv, step) }, func() { pv.find, u.input = nil, nil })
+		}
+	})
+	border, width := u.t.border, float32(1)
+	if focused {
+		border, width = alpha(u.t.accent, 0.75), 1.5
+	}
+	if p.Agent != nil && p.Agent.Status == agent.Attention {
+		border, width = u.t.attention, 1.5
+	}
+	if age := u.now.Sub(pv.born); p.Owner != "" && age < glowTime {
+		border, width = mix(u.t.accent, border, float32(age)/float32(glowTime)), 2.5
+		u.after(30 * time.Millisecond)
+	}
+	u.outline(r, 9, width, border)
+	if f != nil {
+		u.resizeHandles(id, r, f)
+	}
+}
+
+func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core.Float) {
+	id := p.ID
+	u.fill(r, u.t.panel)
+	y := r.Min.Y + r.Dy()/2
+	h := hit{r: r, id: "head:" + id, press: func(_ pointer.Event, clicks int) {
+		u.focusPane(id)
+		if clicks == 2 && f == nil {
+			u.toggleZoom()
+		} else if clicks == 2 {
+			u.core.Tile(id)
+		}
+	}}
+	if f != nil {
+		h.cursor = pointer.CursorGrab
+		var from core.Rect
+		var start pointer.Event
+		press := h.press
+		h.press = func(e pointer.Event, clicks int) { from, start = f.Rect, e; press(e, clicks) }
+		h.drag = func(e pointer.Event) {
+			dx, dy := u.fraction(e, start)
+			f.Place(core.Rect{X: from.X + dx, Y: from.Y + dy, W: from.W, H: from.H})
+		}
+	}
+	h.menu = func(pointer.Event) { u.focusPane(id); u.windowMenu(p, f != nil) }
+	u.hit(h)
+
+	x := r.Min.X + u.dp(10)
+	bs := u.dp(22)
+	right := r.Max.X - u.dp(5)
+	if u.mouse.In(r) && u.captured == nil {
+		btn := func(name string, k icon, tip string, run func()) {
+			right -= bs
+			u.iconButton(name+":"+id, k, image.Rect(right, y-bs/2, right+bs, y+bs/2), tip, run)
+		}
+		btn("close", iconClose, "Close  ⌘W", func() { u.closePane(p) })
+		btn("shelf", iconShelf, "Keep running in the shelf  ⌘M", func() { u.core.Shelve(id) })
+		if f != nil {
+			btn("tile", iconTile, "Put with the tiles  ⌘G", func() { u.core.Tile(id) })
+		} else {
+			btn("zoom", iconZoom, "Maximize  ⇧⌘↩", func() { u.focusPane(id); u.toggleZoom() })
+			btn("float", iconFloat, "Float  ⌘G", func() { u.core.Float(id); u.core.Focus(id) })
+		}
+	} else if a := p.Agent; a != nil {
+		right = u.agentGauge(a, right-u.dp(5), y)
+	}
+	right -= u.dp(8)
+
+	x = u.stateMark(p, x, y)
+	name := u.core.Label(p)
+	c := u.t.dim
+	if focused {
+		c = u.t.text
+	}
+	face := sansBold
+	x = u.str(x, y, name, 12, face, c, max(right-x, 1)) + u.dp(8)
+	detail := ""
+	switch {
+	case p.Owner != "" && u.core.Panes[p.Owner] != nil:
+		detail = "opened by the agent"
+	case t.Scratch == id:
+		detail = "scratch"
+	case p.Kind == core.Terminal && p.Name+p.Command == "" && p.Agent == nil:
+		if cmd := p.Screen.LastCommand(); cmd.Running {
+			detail = cmd.Text
+		}
+	case p.Agent != nil:
+		detail = p.Agent.Activity
+	}
+	if t.Zoom && focused {
+		detail = strings.TrimSpace(detail + "  maximized")
+	}
+	if right-x > u.dp(30) {
+		u.str(x, y, detail, 11.5, sans, u.t.faint, right-x)
+	}
+}
+
+// stateMark draws what a window is doing and returns where the text goes.
+func (u *UI) stateMark(p *core.Pane, x, y int) int {
+	mid := x + u.dp(4)
+	switch {
+	case p.Kind == core.Editor:
+		if p.Active < len(p.Files) {
+			if d := u.docs[p.Files[p.Active].Path]; d != nil && d.modified() {
+				u.dot(mid, y, 7, u.t.mod)
+				return x + u.dp(15)
+			}
+		}
+		return x
+	case p.Agent != nil:
+		if p.Agent.Status == agent.Working {
+			u.spinner(mid, y, u.t.accent)
+		} else {
+			u.dot(mid, y, 8, u.t.status(p.Agent.Status))
+		}
+	case p.Exited || p.Finished:
+		code := p.Code
+		if p.Exited {
+			code = p.ExitCode
+		}
+		c := u.t.added
+		if code != 0 {
+			c = u.t.failed
+		}
+		u.dot(mid, y, 8, c)
+	case p.Screen.LastCommand().Running || p.Command != "":
+		u.spinner(mid, y, u.t.done)
+	default:
+		return x
+	}
+	return x + u.dp(15)
+}
+
+// spinner is slow on purpose: redrawing costs power, and it runs for hours.
+func (u *UI) spinner(x, y int, c rgba) {
+	const steps = 8
+	at := int(u.now.UnixMilli()/125) % steps
+	u.after(125 * time.Millisecond)
+	for i := range 3 {
+		a := float64(at-i) * 2 * math.Pi / steps
+		r := 3.4 * float64(u.scale)
+		u.dot(x+int(math.Round(math.Cos(a)*r)), y+int(math.Round(math.Sin(a)*r)), 3.2, alpha(c, 1-0.3*float32(i)))
+	}
+}
+
+// agentGauge shows how full the context of an agent is.
+func (u *UI) agentGauge(a *agent.Agent, right, y int) int {
+	if a.ContextTokens == 0 {
+		return right
+	}
+	size := a.ContextSize
+	if size == 0 {
+		size = 200_000
+	}
+	share := min(float32(a.ContextTokens)/float32(size), 1)
+	c := u.t.dim
+	if share > 0.8 {
+		c = u.t.attention
+	}
+	text := fmt.Sprintf("%d%% context", int(share*100+0.5))
+	x := right - u.width(text, 11, sans)
+	u.str(x, y, text, 11, sans, c, 0)
+	return x
+}
+
+// footer draws the bar under a terminal, if there is something to say, and
+// returns its height.
+func (u *UI) footer(p *core.Pane, r rect) int {
+	h := u.dp(34)
+	bar := image.Rect(r.Min.X, r.Max.Y-h, r.Max.X, r.Max.Y)
+	y := bar.Min.Y + h/2
+	x := bar.Min.X + u.dp(12)
+	buttons := func(c rgba, msg string, add func(right int) int) int {
+		u.fill(bar, mix(u.t.panel, c, 0.12))
+		right := add(bar.Max.X - u.dp(8))
+		u.str(x, y, msg, 12, sans, u.t.text, right-x-u.dp(8))
+		u.hit(hit{r: rect{Min: bar.Min, Max: image.Pt(right, bar.Max.Y)}, id: "foot:" + p.ID, press: func(pointer.Event, int) { u.focusPane(p.ID) }})
+		return h
+	}
+	button := func(right int, name, label string, primary bool, run func()) int {
+		left := right - u.buttonWidth(label)
+		u.button(name+":"+p.ID, left, y, label, primary, run)
+		return left - u.dp(6)
+	}
+	switch {
+	case p.Exited:
+		return buttons(u.t.failed, fmt.Sprintf("The shell exited with code %d", p.ExitCode), func(right int) int {
+			return button(right, "gone", "Close", false, func() { u.core.Close(p.ID) })
+		})
+	case p.Agent != nil && len(p.Agent.Pending) > 0:
+		ask := p.Agent.Pending[0]
+		return buttons(u.t.attention, ask.Summary, func(right int) int {
+			right = button(right, "deny", "Deny", false, func() { u.decide(ask.ID, false) })
+			return button(right, "allow", "Allow", true, func() { u.decide(ask.ID, true) })
+		})
+	case p.Quick && p.Finished:
+		c, msg := u.t.added, "Done. Enter closes this window."
+		if p.Code != 0 {
+			c, msg = u.t.failed, fmt.Sprintf("Failed with code %d. Enter closes this window.", p.Code)
+		}
+		return buttons(c, msg, func(right int) int {
+			right = button(right, "keep", "Keep", false, func() { p.Quick = false; p.Hint = nil })
+			if p.Code != 0 {
+				right = button(right, "fix", "Fix with an agent", true, func() { u.fix(p) })
+			}
+			return right
+		})
+	case p.Hint != nil && !p.Screen.View(0, nil).Alt:
+		return buttons(u.t.failed, fmt.Sprintf("Exit code %d from %s", p.Hint.Code, p.Hint.Text), func(right int) int {
+			right = button(right, "dismiss", "Dismiss", false, func() { p.Hint = nil })
+			return button(right, "fix", "Fix with an agent  ⇧⌘E", true, func() { u.fix(p) })
+		})
+	}
+	return 0
+}
+
+func (u *UI) decide(id string, allow bool) {
+	if err := u.core.Decide(id, allow); err != nil {
+		u.say(err.Error())
+	}
+}
+
+// fraction converts a move of the pointer into fractions of the window area.
+func (u *UI) fraction(e, start pointer.Event) (dx, dy float32) {
+	return (e.Position.X - start.Position.X) / float32(u.main.Dx()), (e.Position.Y - start.Position.Y) / float32(u.main.Dy())
+}
+
+func (u *UI) resizeHandles(id string, r rect, f *core.Float) {
+	m := u.dp(5)
+	for _, h := range []struct {
+		name       string
+		r          rect
+		l, t, w, b float32 // how much each edge follows the pointer
+		cursor     pointer.Cursor
+	}{
+		{"l", image.Rect(r.Min.X-m, r.Min.Y, r.Min.X+m, r.Max.Y), 1, 0, 0, 0, pointer.CursorColResize},
+		{"r", image.Rect(r.Max.X-m, r.Min.Y, r.Max.X+m, r.Max.Y), 0, 0, 1, 0, pointer.CursorColResize},
+		{"b", image.Rect(r.Min.X, r.Max.Y-m, r.Max.X, r.Max.Y+m), 0, 0, 0, 1, pointer.CursorRowResize},
+		{"t", image.Rect(r.Min.X, r.Min.Y-m, r.Max.X, r.Min.Y+m/2), 0, 1, 0, 0, pointer.CursorRowResize},
+		{"br", image.Rect(r.Max.X-2*m, r.Max.Y-2*m, r.Max.X+m, r.Max.Y+m), 0, 0, 1, 1, pointer.CursorSouthEastResize},
+		{"bl", image.Rect(r.Min.X-m, r.Max.Y-2*m, r.Min.X+2*m, r.Max.Y+m), 1, 0, 0, 1, pointer.CursorSouthWestResize},
+	} {
+		var from core.Rect
+		var start pointer.Event
+		u.hit(hit{
+			r: h.r, id: "size-" + h.name + ":" + id, cursor: h.cursor,
+			press: func(e pointer.Event, _ int) { from, start = f.Rect, e; u.focusPane(id) },
+			drag: func(e pointer.Event) {
+				dx, dy := u.fraction(e, start)
+				f.Place(core.Rect{
+					X: from.X + dx*h.l, Y: from.Y + dy*h.t,
+					W: from.W + dx*(h.w-h.l), H: from.H + dy*(h.b-h.t),
+				})
+			},
+		})
+	}
+}
+
+func (u *UI) divider(i int, d core.Divider) {
+	id := fmt.Sprintf("divider:%d", i)
+	area := u.place(d.Area, 0)
+	m := u.dp(gap)/2 + 1
+	var r, line rect
+	h := hit{id: id}
+	if d.Node.Dir == core.Row {
+		x := area.Min.X + int(d.Pos*float32(area.Dx()))
+		r, line = image.Rect(x-m, area.Min.Y, x+m, area.Max.Y), image.Rect(x-1, area.Min.Y+m, x+1, area.Max.Y-m)
+		h.cursor = pointer.CursorColResize
+		h.drag = func(e pointer.Event) { d.Move((e.Position.X - float32(area.Min.X)) / float32(area.Dx())) }
+	} else {
+		y := area.Min.Y + int(d.Pos*float32(area.Dy()))
+		r, line = image.Rect(area.Min.X, y-m, area.Max.X, y+m), image.Rect(area.Min.X+m, y-1, area.Max.X-m, y+1)
+		h.cursor = pointer.CursorRowResize
+		h.drag = func(e pointer.Event) { d.Move((e.Position.Y - float32(area.Min.Y)) / float32(area.Dy())) }
+	}
+	if u.hovered(id) || u.captured != nil && u.captured.id == id {
+		u.fill(line, u.t.accent)
+	}
+	h.r = r
+	h.press = func(_ pointer.Event, clicks int) {
+		if clicks == 2 {
+			d.Move(d.Pos + (d.Node.Weights[d.Index+1]-d.Node.Weights[d.Index])/2/sum(d.Node.Weights))
+		}
+	}
+	u.hit(h)
+}
+
+func sum(list []float32) (total float32) {
+	for _, v := range list {
+		total += v
+	}
+	return total
+}
+
+func (u *UI) toggleZoom() {
+	if t := u.core.Tab(); t != nil && t.Root.Contains(t.Focus) {
+		t.Zoom = !t.Zoom
+	}
+}
+
+// closePane closes a window after making sure that nothing of value is lost.
+func (u *UI) closePane(p *core.Pane) {
+	if p.Kind == core.Editor {
+		for _, f := range p.Files {
+			if d := u.docs[f.Path]; d != nil && d.modified() && !f.Diff() {
+				u.confirmDiscard(d, func() { u.closePane(p) })
+				return
+			}
+		}
+	} else if u.core.Busy([]string{p.ID}) > 0 {
+		u.confirm("Stop this agent?", u.core.Label(p)+" is still at work.", "Stop", func() { u.core.Close(p.ID) })
+		return
+	}
+	u.core.Close(p.ID)
+}
+
+func (u *UI) closeTab(t *core.Tab) {
+	if n := u.core.Busy(t.Panes()); n > 0 {
+		u.confirm("Close this tab?", count(n, "agent")+" still at work will be stopped.", "Close", func() { u.core.CloseTab(t) })
+		return
+	}
+	for _, id := range t.Panes() {
+		if p := u.core.Panes[id]; p.Kind == core.Editor {
+			for _, f := range p.Files {
+				if d := u.docs[f.Path]; d != nil && d.modified() && !f.Diff() {
+					u.confirmDiscard(d, func() { u.closeTab(t) })
+					return
+				}
+			}
+		}
+	}
+	u.core.CloseTab(t)
+}
+
+func (u *UI) windowMenu(p *core.Pane, floating bool) {
+	items := []menuItem{{"Rename…", func() { u.ask("Window name", p.Name, func(s string) { p.Name = s }) }}}
+	if floating {
+		items = append(items, menuItem{"Put with the tiles", func() { u.core.Tile(p.ID) }})
+	} else {
+		items = append(items, menuItem{"Float", func() { u.core.Float(p.ID); u.core.Focus(p.ID) }})
+	}
+	items = append(items,
+		menuItem{"Keep running in the shelf", func() { u.core.Shelve(p.ID) }},
+		menuItem{"Close", func() { u.closePane(p) }},
+	)
+	u.menu(items)
+}
+
+/* Tabs */
+
+func (u *UI) tabName(t *core.Tab) string {
+	if t.Name != "" {
+		return t.Name
+	}
+	for _, id := range append([]string{t.Focus}, t.Panes()...) {
+		if p := u.core.Panes[id]; p != nil && p.Kind == core.Terminal && p.Owner == "" {
+			return u.core.Label(p)
+		}
+	}
+	return "Tab"
+}
+
+func (u *UI) drawTabs(r rect) {
+	x := r.Min.X + u.dp(82)
+	if u.Fullscreen {
+		x = r.Min.X + u.dp(10)
+	}
+	y := r.Min.Y + r.Dy()/2
+	right := r.Max.X - u.dp(150)
+	n := len(u.core.Tabs)
+	w := min(u.dp(200), max(u.dp(60), (right-x)/max(n, 1)-u.dp(4)))
+	for i, t := range slices.Clone(u.core.Tabs) {
+		id := fmt.Sprintf("tab:%s", t.ID)
+		tr := image.Rect(x, r.Min.Y+u.dp(5), x+w, r.Max.Y-u.dp(3))
+		active := i == u.core.Active
+		c := u.t.dim
+		over := u.mouse.In(tr)
+		if active {
+			u.round(tr, 7, u.t.raised)
+			c = u.t.text
+		} else if over {
+			u.round(tr, 7, u.t.panel)
+		}
+		u.hit(hit{r: tr, id: id, press: func(_ pointer.Event, clicks int) {
+			u.focusPane(t.Focus)
+			if clicks == 2 {
+				u.renameTab()
+			}
+		}, menu: func(pointer.Event) {
+			u.focusPane(t.Focus)
+			u.menu([]menuItem{{"Rename…", u.renameTab}, {"Close tab", func() { u.closeTab(t) }}})
+		}})
+		tx := tr.Min.X + u.dp(12)
+		if s, ok := u.tabStatus(t); ok {
+			if s == agent.Working {
+				u.spinner(tx+u.dp(2), y, u.t.accent)
+			} else {
+				u.dot(tx+u.dp(2), y, 8, u.t.status(s))
+			}
+			tx += u.dp(14)
+		}
+		end := tr.Max.X - u.dp(10)
+		if over {
+			end -= u.dp(16)
+			u.iconButton("tab-close:"+t.ID, iconClose, image.Rect(tr.Max.X-u.dp(25), y-u.dp(9), tr.Max.X-u.dp(7), y+u.dp(9)), "Close tab  ⇧⌘W", func() { u.closeTab(t) })
+		}
+		u.str(tx, y, u.tabName(t), 12, sansBold, c, end-tx)
+		x += w + u.dp(4)
+	}
+	b := u.dp(12)
+	u.iconButton("tab-new", iconPlus, image.Rect(x, y-b, x+2*b, y+b), "New tab  ⌘T", func() { u.core.OpenTab("", "") })
+	label := "New agent"
+	bx := r.Max.X - u.buttonWidth(label) - u.dp(10)
+	u.button("agent-new", bx, y, label, true, u.newAgent)
+}
+
+// tabStatus is the most pressing status among the agents of a tab.
+func (u *UI) tabStatus(t *core.Tab) (agent.Status, bool) {
+	order := []agent.Status{agent.Attention, agent.Failed, agent.Done, agent.Working, agent.Idle}
+	best := len(order)
+	for _, id := range t.Panes() {
+		if p := u.core.Panes[id]; p != nil && p.Agent != nil {
+			best = min(best, slices.Index(order, p.Agent.Status))
+		}
+	}
+	if best == len(order) {
+		return "", false
+	}
+	return order[best], true
+}
+
+func (u *UI) renameTab() {
+	if t := u.core.Tab(); t != nil {
+		u.ask("Tab name", t.Name, func(s string) { t.Name = s })
+	}
+}
+
+/* Shelf and status */
+
+func (u *UI) drawStatus(r rect) {
+	t := u.core.Tab()
+	y := r.Min.Y + r.Dy()/2 - u.dp(1)
+	right := r.Max.X - u.dp(12)
+	text := func(s string, c rgba) {
+		right -= u.width(s, 11.5, sans)
+		u.str(right, y, s, 11.5, sans, c, 0)
+		right -= u.dp(14)
+	}
+	place := u.core.Short(u.core.Root)
+	if u.git != nil {
+		place += "  " + u.git.Branch
+	}
+	text(place, u.t.faint)
+	if u.broadcast {
+		text("Typing in every terminal", u.t.attention)
+	}
+	waiting := 0
+	for _, a := range u.core.Agents {
+		if a.Status == agent.Attention {
+			waiting++
+		}
+	}
+	if waiting > 0 {
+		s := count(waiting, "agent") + " waiting  ⌘J"
+		w := u.width(s, 11.5, sansBold)
+		right -= w
+		u.str(right, y, s, 11.5, sansBold, u.t.attention, 0)
+		u.hit(hit{r: image.Rect(right, r.Min.Y, right+w, r.Max.Y), id: "waiting", cursor: pointer.CursorPointer, press: func(pointer.Event, int) { u.core.NextAttention() }})
+		right -= u.dp(14)
+	}
+	if t == nil {
+		return
+	}
+	x := r.Min.X + u.dp(6)
+	chip := func(p *core.Pane, name string) {
+		id := "chip:" + p.ID
+		w := min(u.width(name, 11.5, sans)+u.dp(18), u.dp(190))
+		c := image.Rect(x, r.Min.Y+u.dp(2), x+w+u.dp(15), r.Max.Y-u.dp(4))
+		if c.Max.X > right {
+			return
+		}
+		bg := u.t.panel
+		if u.hovered(id) {
+			bg = u.t.hover
+			defer u.chipPreview(p, c)
+		}
+		u.round(c, 6, bg)
+		tx := u.stateMark(p, x+u.dp(9), y)
+		u.str(tx, y, name, 11.5, sans, u.t.dim, c.Max.X-tx-u.dp(6))
+		u.hit(hit{r: c, id: id, cursor: pointer.CursorPointer, press: func(pointer.Event, int) { u.input = nil; u.core.Focus(p.ID) }, menu: func(pointer.Event) {
+			u.menu([]menuItem{{"Show", func() { u.core.Focus(p.ID) }}, {"Put with the tiles", func() { u.core.Tile(p.ID) }}, {"Close", func() { u.closePane(p) }}})
+		}})
+		x = c.Max.X + u.dp(5)
+	}
+	for _, id := range t.Shelf {
+		chip(u.core.Panes[id], u.core.Label(u.core.Panes[id]))
+	}
+	if p := u.core.Panes[t.Scratch]; p != nil && !slices.Contains(shown(t), p.ID) {
+		chip(p, "scratch  ⌘E")
+	}
+}
+
+func shown(t *core.Tab) []string {
+	out := t.Root.Panes()
+	for _, f := range t.Floats {
+		out = append(out, f.Pane)
+	}
+	return out
+}
+
+// chipPreview shows what a window of the shelf is doing without opening it.
+func (u *UI) chipPreview(p *core.Pane, chip rect) {
+	if p.Kind != core.Terminal || u.overlay != nil {
+		return
+	}
+	w, h := min(u.dp(520), u.size.X*2/3), u.dp(210)
+	x := min(chip.Min.X, u.size.X-w-u.dp(8))
+	r := image.Rect(x, chip.Min.Y-h-u.dp(8), x+w, chip.Min.Y-u.dp(8))
+	u.shadow(r, 9)
+	u.round(r, 9, u.t.term)
+	u.preview(p, r.Inset(u.dp(10)), 10.5)
+	u.outline(r, 9, 1, u.t.border)
+}
