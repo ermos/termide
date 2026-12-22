@@ -293,6 +293,7 @@ const (
 	iconCollapse
 	iconExpand
 	iconSaved
+	iconSidebar
 )
 
 func (u *UI) icon(k icon, r rect, c rgba) {
@@ -318,6 +319,9 @@ func (u *UI) icon(k icon, r rect, c rgba) {
 		u.stroke(c, 1.2, pt(-0.7, 0.3), pt(0, 1), pt(0.7, 0.3))
 	case iconCollapse:
 		u.stroke(c, 1.2, pt(-1.1, 0), pt(1.1, 0))
+	case iconSidebar:
+		u.stroke(c, 1.2, pt(-1.5, -1.2), pt(1.5, -1.2), pt(1.5, 1.2), pt(-1.5, 1.2), pt(-1.5, -1.2))
+		u.stroke(c, 1.2, pt(-0.5, -1.2), pt(-0.5, 1.2))
 	case iconSaved:
 		u.stroke(c, 1.2, pt(-0.8, -1.2), pt(0.8, -1.2), pt(0.8, 1.1), pt(0, 0.4), pt(-0.8, 1.1), pt(-0.8, -1.2))
 	case iconChevronDown:

@@ -87,11 +87,17 @@ func init() {
 		{"Decrease the font size", "cmd+-", func(u *UI) { u.fontSize(-1) }},
 		{"Reset the font size", "cmd+0", func(u *UI) { u.fontSize(0) }},
 
-		{"Toggle the sidebar", "cmd+b", func(u *UI) { u.sidebar = !u.sidebar }},
+		{"Toggle the sidebar", "cmd+b", (*UI).toggleSidebar},
 		{"Show agents", "ctrl+shift+a", func(u *UI) { u.show(viewAgents) }},
 		{"Show files", "shift+cmd+x", func(u *UI) { u.show(viewFiles) }},
 		{"Show changes", "ctrl+shift+g", func(u *UI) { u.show(viewChanges) }},
-		{"Search in the project", "shift+cmd+f", func(u *UI) { u.show(viewSearch); u.input = u.query; u.query.buf.SelectAll() }},
+		{"Search in the project", "shift+cmd+f", func(u *UI) {
+			u.show(viewSearch)
+			if u.sidebar {
+				u.input = u.query
+				u.query.buf.SelectAll()
+			}
+		}},
 		{"Toggle full screen", "ctrl+cmd+f", func(u *UI) { u.win.ToggleFullscreen() }},
 		{"Switch between the dark and light themes", "", (*UI).switchTheme},
 		{"Open settings (config.json)", "cmd+,", func(u *UI) { u.openFile(u.core.Store.Path(), 0) }},
@@ -226,9 +232,17 @@ func pretty(keys string) string {
 
 /* Actions */
 
+func (u *UI) toggleSidebar() {
+	u.sidebar = !u.sidebar
+	if u.input == u.query || u.input == u.message {
+		u.input = nil // or it would take the keyboard out of sight
+	}
+	u.stale.Store(true)
+}
+
 func (u *UI) show(v view) {
 	if u.sidebar && u.view == v {
-		u.sidebar = false
+		u.toggleSidebar()
 		return
 	}
 	u.sidebar, u.view = true, v

@@ -706,6 +706,8 @@ func (u *UI) drawTabs(r rect) {
 	label := "New agent"
 	bx := r.Max.X - u.buttonWidth(label) - u.dp(10)
 	u.button("agent-new", bx, y, label, false, u.newAgent)
+	bx -= u.dp(6)
+	u.iconButton("sidebar", iconSidebar, image.Rect(bx-2*b, y-b, bx, y+b), "Sidebar  ⌘B", u.toggleSidebar)
 }
 
 // tabStatus is the most pressing status among the agents of a tab.
