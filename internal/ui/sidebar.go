@@ -75,7 +75,7 @@ func (u *UI) drawSidebar(r rect) {
 
 func (u *UI) drawAgents(r rect) {
 	if len(u.core.Agents) == 0 {
-		u.para(r.Min.X+u.dp(2), r.Min.Y+u.dp(2), r.Dx()-u.dp(16), "No agent yet. ⇧⌘A starts one, and those started in a terminal show up here too.", 12.5, sans, u.t.faint, 6)
+		u.para(r.Min.X+u.dp(2), r.Min.Y+u.dp(2), r.Dx()-u.dp(16), "No agent yet. Start one with "+u.how("shift+cmd+a")+". Those started in a terminal show up here too.", 12.5, sans, u.t.faint, 6)
 		return
 	}
 	u.scrolled("agents", r, func(y int) int {

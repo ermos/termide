@@ -45,10 +45,13 @@ type Window interface {
 }
 
 type UI struct {
-	core *core.Core
-	win  Window
-	t    *theme
-	f    *fonts
+	core     *core.Core
+	win      Window
+	t        *theme
+	family   string   // of the fonts in use
+	families []string // fonts for terminals that are installed
+	openedBy string   // the command that opened the overlay
+	f        *fonts
 
 	// Valid during a frame.
 	gtx   layout.Context
@@ -132,7 +135,7 @@ func New(c *core.Core, win Window) (*UI, error) {
 	}
 	c.Redraw = win.Invalidate
 	c.OnActivity = func() { u.stale.Store(true); win.Invalidate() }
-	c.OnNote, c.Say = u.syncNote, u.say
+	c.OnNote, c.Say = u.syncNote, func(s string) { u.say(u.relabel(s, "  ")) }
 	u.startPlugins()
 	c.OnOpen = func(path string, line int) { u.gotos[path] = line }
 	if err := u.applyConfig(); err != nil && u.f == nil {
@@ -145,11 +148,20 @@ func New(c *core.Core, win Window) (*UI, error) {
 	return u, nil
 }
 
+// applyConfig shows the settings as they are now.
 func (u *UI) applyConfig() error {
-	u.t = dark
-	if u.core.Config.Theme == "light" {
-		u.t = light
+	c := &u.core.Config
+	u.t = presetOf(c.Theme).with(c.Colors)
+	u.core.SetColors(rgb(u.t.text), rgb(u.t.term))
+	for _, d := range u.docs {
+		d.colored = -1
 	}
+	clear(u.diffs)
+	u.plugins.TurnOff(c.DisabledPlugins)
+	if u.f != nil && u.family == c.FontFamily {
+		return nil
+	}
+	u.family = c.FontFamily
 	f, err := newFonts(u.core.Config.FontFamily)
 	if f != nil {
 		u.f = f
@@ -159,6 +171,8 @@ func (u *UI) applyConfig() error {
 	}
 	return err
 }
+
+func rgb(c rgba) [3]uint8 { return [3]uint8{c.R, c.G, c.B} }
 
 func (u *UI) say(msg string) { u.toast, u.toastAt = msg, time.Now(); u.redraw() }
 
@@ -469,7 +483,8 @@ func (u *UI) drawTip() {
 		u.after(max(wait, 10*time.Millisecond))
 		return
 	}
-	w, ht := u.width(h.tip, 11.5, sans)+u.dp(16), u.dp(24)
+	tip := u.relabel(h.tip, "  ")
+	w, ht := u.width(tip, 11.5, sans)+u.dp(16), u.dp(24)
 	x := min(max(h.r.Min.X+(h.r.Dx()-w)/2, u.dp(4)), u.size.X-w-u.dp(4))
 	y := h.r.Max.Y + u.dp(5)
 	if y+ht > u.size.Y {
@@ -478,7 +493,7 @@ func (u *UI) drawTip() {
 	r := image.Rect(x, y, x+w, y+ht)
 	u.round(r, 6, u.t.raised)
 	u.outline(r, 6, 1, u.t.hover)
-	u.str(x+u.dp(8), y+ht/2, h.tip, 11.5, sans, u.t.text, 0)
+	u.str(x+u.dp(8), y+ht/2, tip, 11.5, sans, u.t.text, 0)
 }
 
 // refresh reloads what depends on the disk, at most once at a time.

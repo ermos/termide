@@ -940,7 +940,7 @@ func (u *UI) comment(p *core.Pane) {
 func (u *UI) commentsBar(r rect, n int) int {
 	u.fill(r, u.t.panel)
 	y, right := r.Min.Y+r.Dy()/2, r.Max.X-u.dp(8)
-	label := "Send to the agent  ⌘↩"
+	label := u.relabel("Send to the agent  ⌘↩", "  ")
 	right -= u.buttonWidth(label)
 	u.button("comments-send", right, y, label, true, u.sendComments)
 	right -= u.buttonWidth("Discard") + u.dp(6)

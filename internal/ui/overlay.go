@@ -26,11 +26,20 @@ type overlay interface {
 	field() *field
 }
 
-func (u *UI) closeOverlay() { u.overlay = nil }
+func (u *UI) closeOverlay() {
+	if s, ok := u.overlay.(*settings); ok {
+		s.commit(u)
+	}
+	u.overlay, u.openedBy = nil, ""
+}
 
 func (u *UI) overlayKey(chord string) {
 	o := u.overlay
 	if o.key(u, chord) {
+		return
+	}
+	if c := u.commandFor(chord); c != nil && c.id() == u.openedBy {
+		u.closeOverlay()
 		return
 	}
 	if chord == "escape" {
@@ -105,7 +114,7 @@ func (m *menu) key(u *UI, chord string) bool {
 func (m *menu) draw(u *UI) {
 	w := 0
 	for _, it := range m.items {
-		title, keys, _ := strings.Cut(it.title, "\t")
+		title, keys, _ := strings.Cut(u.relabel(it.title, "\t"), "\t")
 		n := u.width(title, 12.5, sans)
 		if keys != "" {
 			n += u.width(keys, 12, sans) + u.dp(28)
@@ -123,7 +132,7 @@ func (m *menu) draw(u *UI) {
 		if u.hovered(id) || i == m.sel {
 			u.round(line, 6, u.t.hover)
 		}
-		title, keys, _ := strings.Cut(it.title, "\t")
+		title, keys, _ := strings.Cut(u.relabel(it.title, "\t"), "\t")
 		u.str(line.Min.X+u.dp(11), line.Min.Y+h/2, title, 12.5, sans, u.t.text, 0)
 		u.str(line.Max.X-u.dp(11)-u.width(keys, 12, sans), line.Min.Y+h/2, keys, 12, sans, u.t.faint, 0)
 		u.hit(hit{r: line, id: id, press: func(pointer.Event, int) { m.pick(u, i) }})
@@ -194,6 +203,7 @@ func (q *question) draw(u *UI) {
 
 type paletteItem struct {
 	title, detail, keys string
+	id, def             string // of a command: its name in the settings and first shortcut
 	run, remove         func(u *UI)
 	tip                 string // of the button that removes it
 }
@@ -228,7 +238,7 @@ func newPalette(u *UI, onlyFiles bool) *palette {
 		return p
 	}
 	for _, c := range commands {
-		p.all = append(p.all, paletteItem{title: c.title, keys: pretty(c.keys), run: c.run})
+		p.all = append(p.all, paletteItem{title: c.title, keys: pretty(u.bound(c.id(), c.keys)), run: c.run})
 	}
 	for _, it := range u.extra() {
 		if it.keys != "" {
@@ -631,7 +641,7 @@ func (o *overview) draw(u *UI) {
 	area := image.Rect(x, r.Min.Y+u.dp(56), r.Max.X-u.dp(20), r.Max.Y-u.dp(20))
 	list := u.core.Agents
 	if len(list) == 0 {
-		u.str(x, area.Min.Y+u.dp(12), "No agent is running. ⇧⌘A starts one.", 13, sans, u.t.dim, 0)
+		u.str(x, area.Min.Y+u.dp(12), "No agent is running. Start one with "+u.how("shift+cmd+a")+".", 13, sans, u.t.dim, 0)
 		return
 	}
 	cols := 1

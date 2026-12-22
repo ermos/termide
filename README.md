@@ -246,10 +246,21 @@ Inside a Termide terminal, `termide open main.go:42` opens a file in the editor 
 
 ## Settings
 
-⌘, opens `~/.termide/config.json`, applied on save. Each entry of `agents` is a
-command offered by the New agent dialog; one is created per `~/.claude-*`
-configuration directory. `resumeAgents: true` resumes sessions without waiting
-for Enter.
+⌘, opens the settings, by mouse or keyboard. Changes apply at once.
+
+- **Appearance**: eight themes, the font and its size.
+- **Colors**: any color of the interface or of terminals, over those of the theme.
+- **Terminal**, **Agents**: shell, history, notifications, and the commands offered by
+  the New agent dialog. One is created per `~/.claude-*` configuration directory.
+- **Shortcuts**: choose a command, press the keys. It also works for the commands of
+  plugins and projects. ⌫ leaves a command without shortcut.
+- **Plugins**: what each one adds or what is wrong with it, and a switch to turn it off.
+- **Project**: the `.termide.yaml` of the current project.
+
+They are kept in `~/.termide/config.json`, which can also be edited by hand and applies
+on save. There, `keys` goes from the name of a command to its shortcut, as in
+`"new-tab": "cmd+y"`, and `colors` from the name of a color to its value, as in
+`"accent": "#ff8800"`.
 
 The last 2000 lines of each terminal are kept in `~/.termide/output`, readable by
 your user only, until its window is closed or its saved tab forgotten. This

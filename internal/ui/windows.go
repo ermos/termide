@@ -662,7 +662,7 @@ func (u *UI) closeTab(t *core.Tab) {
 
 func (u *UI) dropTab(t *core.Tab) {
 	if t.Saved {
-		u.say(u.tabName(t) + " is saved, ⇧⌘T opens it again")
+		u.say(u.tabName(t) + " is saved. Open it again with " + u.how("shift+cmd+t"))
 	}
 	u.core.CloseTab(t)
 }
@@ -706,7 +706,7 @@ func (u *UI) drawTabs(r rect) {
 		x = r.Min.X + u.dp(10)
 	}
 	y := r.Min.Y + r.Dy()/2
-	right := r.Max.X - u.dp(150)
+	right := r.Max.X - u.dp(174)
 	n := len(u.core.Tabs)
 	most := min(u.dp(220), max(u.dp(60), (right-x)/max(n, 1)-u.dp(2)))
 	for i, t := range slices.Clone(u.core.Tabs) {
@@ -771,6 +771,8 @@ func (u *UI) drawTabs(r rect) {
 	u.button("agent-new", bx, y, label, false, u.newAgent)
 	bx -= u.dp(6)
 	u.iconButton("sidebar", iconSidebar, image.Rect(bx-2*b, y-b, bx, y+b), "Sidebar  ⌘B", u.toggleSidebar)
+	bx -= 2 * b
+	u.iconButton("settings", iconSettings, image.Rect(bx-2*b, y-b, bx, y+b), "Settings  ⌘,", func() { u.openSettings("Appearance") })
 }
 
 // tabStatus is the most pressing status among the agents of a tab.
@@ -811,7 +813,7 @@ func (u *UI) saveTab() {
 
 func (u *UI) openSaved() {
 	if len(u.core.Parked) == 0 {
-		u.say("No closed tab is saved. ⌥⌘S saves the current one")
+		u.say("No closed tab is saved. Save the current one with " + u.how("alt+cmd+s"))
 		return
 	}
 	p := &palette{input: newField("Open a saved tab"), all: u.savedTabs()}
@@ -864,7 +866,7 @@ func (u *UI) board(r rect, limit int) (x, hidden int) {
 				ask = a.Pending[0].Summary
 			}
 			if first {
-				keys, first = "⌘J", false
+				keys, first = u.keysNow("cmd+j"), false
 			}
 		}
 		pad, mark := u.dp(9), u.dp(15)
@@ -944,7 +946,7 @@ func (u *UI) drawStatus(r rect) {
 	}
 	x, waiting := u.board(r, right-u.dp(150))
 	if waiting > 0 {
-		s := itoa(waiting) + " more waiting  ⌘J"
+		s := u.relabel(itoa(waiting)+" more waiting  ⌘J", "  ")
 		w := u.width(s, 11.5, sansBold)
 		right -= w
 		u.str(right, y, s, 11.5, sansBold, u.t.attention, 0)
@@ -975,10 +977,10 @@ func (u *UI) drawStatus(r rect) {
 		x = c.Max.X + u.dp(5)
 	}
 	if p := u.core.Panes[t.Scratch]; p != nil && !slices.Contains(shown(t), p.ID) {
-		chip(p, "scratch  ⌘E")
+		chip(p, u.relabel("scratch  ⌘E", "  "))
 	}
 	if p := u.core.Panes[t.Notes]; p != nil && !slices.Contains(shown(t), p.ID) {
-		chip(p, "notes  ⌘N")
+		chip(p, u.relabel("notes  ⌘N", "  "))
 	}
 }
 

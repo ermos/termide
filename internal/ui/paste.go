@@ -54,7 +54,7 @@ func (u *UI) pasteImages() bool {
 		return false
 	}
 	if md && d.view == mdPreview {
-		u.say("Show the source with ⇧⌘V to paste an image")
+		u.say("To paste an image, show the source with " + u.how("shift+cmd+v"))
 		return true
 	}
 	dir, now := u.core.Store.ImagesDir(), u.now

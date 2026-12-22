@@ -2,11 +2,13 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 )
@@ -18,7 +20,7 @@ type Profile struct {
 }
 
 type Config struct {
-	Theme         string    `json:"theme"` // dark or light
+	Theme         string    `json:"theme"`
 	FontFamily    string    `json:"fontFamily"`
 	FontSize      int       `json:"fontSize"`
 	Scrollback    int       `json:"scrollback"`
@@ -29,6 +31,10 @@ type Config struct {
 	RestoreOutput bool      `json:"restoreOutput"` // keep the text of terminals on disk
 	WebImages     bool      `json:"webImages"`     // load the images of the web in Markdown files
 	Agents        []Profile `json:"agents"`
+
+	Colors          map[string]string `json:"colors,omitempty"`          // that replace those of the theme
+	Keys            map[string]string `json:"keys,omitempty"`            // shortcuts by command, empty for none
+	DisabledPlugins []string          `json:"disabledPlugins,omitempty"` // by name
 }
 
 type Store struct{ Dir string }
@@ -44,14 +50,6 @@ func Default(home string) Config {
 		Theme: "dark", FontFamily: "Menlo", FontSize: 13, Scrollback: 10_000,
 		Notifications: true, RestoreOutput: true, WebImages: true, Agents: discover(home),
 	}
-}
-
-// TerminalColors returns the default text and background colors of the theme.
-func (c Config) TerminalColors() (fg, bg [3]uint8) {
-	if c.Theme == "light" {
-		return [3]uint8{0x26, 0x34, 0x3a}, [3]uint8{0xfb, 0xfc, 0xfc}
-	}
-	return [3]uint8{0xd3, 0xdb, 0xde}, [3]uint8{0x0e, 0x12, 0x14}
 }
 
 // discover offers one Claude profile per configuration directory, since
@@ -88,6 +86,33 @@ func (s Store) Load(home string) (Config, error) {
 	}
 	c.FontSize = min(max(c.FontSize, 8), 40)
 	return c, nil
+}
+
+// Save writes the settings, with the entries of the file that Termide does not know.
+func (s Store) Save(c Config) error {
+	var old map[string]json.RawMessage
+	if data, err := os.ReadFile(s.Path()); err == nil {
+		if err := json.Unmarshal(data, &old); err != nil {
+			return err // its author would lose what they wrote
+		}
+	}
+	t := reflect.TypeFor[Config]()
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		delete(old, name)
+	}
+	out, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	if len(old) > 0 {
+		rest, err := json.MarshalIndent(old, "", "  ")
+		if err != nil {
+			return err
+		}
+		out = append(bytes.TrimSuffix(out, []byte("\n}")), append([]byte(","), bytes.TrimPrefix(rest, []byte("{"))...)...)
+	}
+	return writeAtomic(s.Path(), append(out, '\n'))
 }
 
 func (s Store) LoadState() string {
