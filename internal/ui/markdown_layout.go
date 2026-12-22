@@ -15,6 +15,8 @@ type mdBuilder struct {
 	m    *mdDoc
 	dir  string
 	base float32
+	x    int // of the text
+	full int // width of the page
 }
 
 func (u *UI) layoutMarkdown(d *doc, w int) {
@@ -32,6 +34,7 @@ func (u *UI) layoutMarkdown(d *doc, w int) {
 	if d.view == mdPreview {
 		x = max(side, (w-inner)/2)
 	}
+	b.x, b.full = x, w
 	m.h = b.blocks(m.blocks, x, u.dp(20), max(inner, u.dp(80)), u.t.text, false) + u.dp(60)
 }
 
@@ -144,6 +147,13 @@ func (b *mdBuilder) list(k *markdown.Block, x, y, w int, c rgba) int {
 
 func (b *mdBuilder) code(k *markdown.Block, x, y, w int) int {
 	u := b.u
+	problem := ""
+	if g := b.m.diagrams[k.Code]; g != nil && k.Lang == "mermaid" {
+		if g.scene != nil {
+			return b.diagram(g, x, y, w)
+		}
+		problem = g.err
+	}
 	g := u.grid(b.base * 0.88)
 	pad := b.em(0.8)
 	cols := max(8, (w-2*pad)/g.w)
@@ -168,10 +178,33 @@ func (b *mdBuilder) code(k *markdown.Block, x, y, w int) int {
 	}
 	y += pad
 	b.m.items[at] = mdItem{kind: mdBox, r: image.Rect(x, top, x+w, y), c: b.surface(), block: k}
+	if problem != "" {
+		y = b.flow([]markdown.Span{{Text: problem}}, x, y+b.em(0.3), w, mdStyle{size: b.base * 0.88, c: u.t.dim, align: -1})
+	}
 	return y
 }
 
-func (b *mdBuilder) surface() rgba { return mix(b.u.t.term, b.u.t.hover, 0.42) }
+// diagram places a diagram at its own size. One that is wider than the text may
+// use the margins, then it is reduced.
+func (b *mdBuilder) diagram(g *diagram, x, y, w int) int {
+	u := b.u
+	pad := b.em(0.8)
+	natural := u.dp(float32(g.scene.Width) * b.base / diagramFont)
+	if x == b.x && natural+2*pad > w {
+		wide := min(natural+2*pad, b.full-2*u.dp(12))
+		if wide > w {
+			x, w = max(u.dp(12), x-(wide-w)/2), wide
+		}
+	}
+	iw := max(1, min(natural, w-2*pad))
+	ih := max(1, int(float64(iw)*g.scene.Height/g.scene.Width))
+	b.add(mdItem{kind: mdBox, r: image.Rect(x, y, x+w, y+ih+2*pad), c: b.surface()})
+	left := x + (w-iw)/2
+	b.add(mdItem{kind: mdDiagram, r: image.Rect(left, y+pad, left+iw, y+pad+ih), diagram: g})
+	return y + ih + 2*pad
+}
+
+func (b *mdBuilder) surface() rgba { return b.u.t.surface() }
 
 /* Text */
 
@@ -250,7 +283,7 @@ func (b *mdBuilder) words(spans []markdown.Span, st mdStyle) []mdWord {
 	return out
 }
 
-// picture returns a local image that can be shown, or nil.
+// picture returns an image that can be shown, or nil.
 func (b *mdBuilder) picture(src string) *mdPicture {
 	path := b.imagePath(src)
 	if path == "" {
@@ -263,6 +296,12 @@ func (b *mdBuilder) picture(src string) *mdPicture {
 }
 
 func (b *mdBuilder) imagePath(src string) string {
+	if strings.HasPrefix(src, "//") {
+		src = "https:" + src
+	}
+	if onWeb(src) && b.u.core.Config.WebImages {
+		return src
+	}
 	if strings.Contains(src, "://") || strings.HasPrefix(src, "data:") || src == "" {
 		return ""
 	}
@@ -344,7 +383,11 @@ func (b *mdBuilder) flow(spans []markdown.Span, x, y, w int, st mdStyle) int {
 			flush()
 			img := b.picture(k.Image)
 			size := img.op.Size()
-			iw := min(w, int(float32(size.X)*u.scale/2)) // pictures are made for sharp screens
+			iw := int(float32(size.X) * u.scale / 2) // pictures are made for sharp screens
+			if k.Width > 0 {
+				iw = u.dp(float32(k.Width))
+			}
+			iw = max(1, min(iw, w))
 			ih := max(1, size.Y*iw/size.X)
 			left := x + max(0, w-iw)*(st.align+1)/2
 			b.add(mdItem{kind: mdImage, r: image.Rect(left, y, left+iw, y+ih), text: b.imagePath(k.Image), link: k.Link})

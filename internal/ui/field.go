@@ -132,7 +132,8 @@ func (u *UI) drawField(f *field, r rect, size float32) {
 					n := u.cells(g, x, top, 0, []rune(u.typed), mono, u.t.accent)
 					x += n * g.w
 				}
-				u.fill(image.Rect(x, top+u.dp(1), x+u.dp(1.6), top+g.h-u.dp(1)), u.t.accent)
+				u.caret = image.Rect(x, top+u.dp(1), x+u.dp(1.6), top+g.h-u.dp(1))
+				u.fill(u.caret, u.t.accent)
 			}
 		}
 	})

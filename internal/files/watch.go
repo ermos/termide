@@ -38,7 +38,7 @@ func NewWatcher(onChange func(dirs []string)) (*Watcher, error) {
 				if timer == nil {
 					timer = time.After(watchDebounce)
 				}
-			case <-w.Errors:
+			case <-w.Errors: //nolint:errcheck // what was missed shows up on the next change
 			case <-timer:
 				dirs := make([]string, 0, len(dirty))
 				for d := range dirty {

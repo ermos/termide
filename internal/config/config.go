@@ -27,18 +27,20 @@ type Config struct {
 	Notifications bool      `json:"notifications"`
 	ResumeAgents  bool      `json:"resumeAgents"`  // press Enter on restored resume commands
 	RestoreOutput bool      `json:"restoreOutput"` // keep the text of terminals on disk
+	WebImages     bool      `json:"webImages"`     // load the images of the web in Markdown files
 	Agents        []Profile `json:"agents"`
 }
 
 type Store struct{ Dir string }
 
 func (s Store) Path() string      { return filepath.Join(s.Dir, "config.json") }
+func (s Store) NotesDir() string  { return filepath.Join(s.Dir, "notes") }
 func (s Store) statePath() string { return filepath.Join(s.Dir, "state.json") }
 
 func Default(home string) Config {
 	return Config{
 		Theme: "dark", FontFamily: "Menlo", FontSize: 13, Scrollback: 10_000,
-		Notifications: true, RestoreOutput: true, Agents: discover(home),
+		Notifications: true, RestoreOutput: true, WebImages: true, Agents: discover(home),
 	}
 }
 

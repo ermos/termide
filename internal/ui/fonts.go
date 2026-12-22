@@ -349,6 +349,12 @@ func (f *fonts) glyph(w *word, p *clip.Path, fc *font.Face, g font.GID, x, y, sc
 	}
 }
 
+// outline paints around the letters of a word.
+func (w *word) outline(ops *op.Ops, x, y int, width float32, c rgba) {
+	defer op.Offset(image.Pt(x, y)).Push(ops).Pop()
+	paint.FillShape(ops, c, clip.Stroke{Path: w.path, Width: width}.Op())
+}
+
 // draw paints a word with its baseline starting at (x, y).
 func (w *word) draw(ops *op.Ops, x, y int, c rgba) {
 	defer op.Offset(image.Pt(x, y)).Push(ops).Pop()

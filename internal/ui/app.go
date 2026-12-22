@@ -10,7 +10,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
+	"gioui.org/f32"
 	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -69,6 +71,9 @@ type UI struct {
 	typed     string // text received but not delivered yet
 	mark      int    // where the text being composed starts in typed
 	composing bool
+	ime       key.Snippet // the last text of the input method, as it knows it
+	imeSel    key.Range
+	caret     rect // where typed text goes on screen
 
 	input    *field // focused field outside overlays
 	overlay  overlay
@@ -79,7 +84,8 @@ type UI struct {
 	gotos    map[string]int
 	known    map[string]lookup
 	images   map[string]*mdPicture
-	pictures int // grows when images change
+	pictures int             // grows when images change
+	asText   map[string]bool // SVG files whose source is shown
 	comments []comment
 	main     rect // area of the windows
 
@@ -114,7 +120,7 @@ func New(c *core.Core, win Window) (*UI, error) {
 	u := &UI{
 		core: c, win: win, clip: rect{Max: image.Pt(1<<20, 1<<20)},
 		panes: map[string]*paneView{}, scrolls: map[string]int{}, docs: map[string]*doc{}, diffs: map[core.File]*diffView{},
-		gotos: map[string]int{}, known: map[string]lookup{}, images: map[string]*mdPicture{}, tree: map[string][]files.Entry{}, open: map[string]bool{},
+		gotos: map[string]int{}, known: map[string]lookup{}, images: map[string]*mdPicture{}, asText: map[string]bool{}, tree: map[string][]files.Entry{}, open: map[string]bool{},
 		message: newField("Commit message"), query: newField("Search in project"),
 	}
 	c.Redraw = win.Invalidate
@@ -196,8 +202,10 @@ func (u *UI) Frame(gtx layout.Context) {
 	u.cursor.Add(u.ops)
 	area.Pop()
 	u.gtx.Execute(key.FocusCmd{Tag: u})
+	u.echoInput()
 	u.dragArea()
 	u.point()
+	u.saveNotes()
 	u.refresh()
 }
 
@@ -277,6 +285,10 @@ func (u *UI) events() {
 				u.mark = len(u.typed)
 			}
 			u.typed = u.typed[:u.mark] + e.Text
+			start := min(e.Range.Start, e.Range.End)
+			u.ime = key.Snippet{Range: key.Range{Start: start, End: start + utf8.RuneCountInString(e.Text)}, Text: e.Text}
+		case key.SelectionEvent:
+			u.imeSel = key.Range(e)
 		case key.CompositionEvent:
 			u.composing = e.Start != e.End
 		case key.Event:
@@ -291,6 +303,29 @@ func (u *UI) events() {
 		}
 	}
 	u.flushText()
+}
+
+// echoInput tells the input method that its text is where it left it. Gio
+// compares this on each frame, and drops the accent being composed if it differs.
+func (u *UI) echoInput() {
+	c := u.caret
+	h := float32(c.Dy())
+	u.gtx.Execute(key.SnippetCmd{Tag: u, Snippet: u.ime})
+	u.gtx.Execute(key.SelectionCmd{Tag: u, Range: u.imeSel, Caret: key.Caret{
+		Pos: f32.Pt(float32(c.Min.X), float32(c.Min.Y)+h*0.8), Ascent: h * 0.8, Descent: h * 0.2,
+	}})
+}
+
+// endInput delivers what is being composed as it is, for example before a click
+// moves the keyboard elsewhere.
+func (u *UI) endInput() {
+	if !u.composing {
+		return
+	}
+	u.composing = false
+	u.flushText()
+	u.imeSel.End++ // makes the input method start over
+	u.imeSel.Start = u.imeSel.End
 }
 
 // flushText delivers typed text, unless an input method is still at it.
@@ -317,6 +352,7 @@ func (u *UI) pointer(e pointer.Event) {
 	u.mods = e.Modifiers
 	switch e.Kind {
 	case pointer.Press:
+		u.endInput()
 		if u.now.Sub(u.clickAt) < doubleClick && dist(p, u.clickPos) < u.dp(4) {
 			u.clicks++
 		} else {
@@ -501,7 +537,7 @@ func (u *UI) Quit() {
 		n += u.core.Busy(t.Panes())
 	}
 	for _, d := range u.docs {
-		if d.modified() {
+		if u.unsaved(d) {
 			u.confirm("Quit without saving?", u.core.Short(d.path)+" has changes that are not saved.", "Quit", u.win.Close)
 			return
 		}

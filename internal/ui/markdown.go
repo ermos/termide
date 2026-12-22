@@ -2,23 +2,16 @@ package ui
 
 import (
 	"image"
-	_ "image/gif" // the other formats are registered with the fonts
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
-	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"github.com/alecthomas/chroma/v2/lexers"
-	"golang.org/x/image/draw"
-	_ "golang.org/x/image/webp" // common in documentation
 
 	"github.com/ermos/termide/internal/core"
 	"github.com/ermos/termide/internal/edit"
@@ -35,20 +28,17 @@ const (
 	mdEdit
 )
 
-const (
-	maxPreview   = 1 << 20 // bytes
-	maxImageSide = 2048    // pixels, larger ones are reduced
-	maxImageArea = 64 << 20
-)
+const maxPreview = 1 << 20 // bytes
 
 // mdDoc is the preview of a document.
 type mdDoc struct {
-	blocks  []*markdown.Block
-	colors  map[*markdown.Block][][]span
-	version int // of the buffer it comes from, -1 if none
-	theme   *theme
-	parsing bool
-	tooBig  bool
+	blocks   []*markdown.Block
+	colors   map[*markdown.Block][][]span
+	diagrams map[string]*diagram // by source
+	version  int                 // of the buffer it comes from, -1 if none
+	theme    *theme
+	parsing  bool
+	tooBig   bool
 
 	items []mdItem
 	marks []mdMark
@@ -75,28 +65,30 @@ const (
 	mdBox
 	mdCells
 	mdImage
+	mdDiagram
 	mdCheck
 	mdDot
 )
 
 type mdItem struct {
-	kind   mdKind
-	r      rect // from the top left corner of the document
-	text   string
-	size   float32
-	face   face
-	c      rgba
-	link   string
-	strike bool
-	code   []rune
-	spans  []span
-	line   int             // of a task
-	done   bool            // same
-	block  *markdown.Block // of the box of some code
+	kind    mdKind
+	r       rect // from the top left corner of the document
+	text    string
+	size    float32
+	face    face
+	c       rgba
+	link    string
+	strike  bool
+	code    []rune
+	spans   []span
+	line    int             // of a task
+	done    bool            // same
+	block   *markdown.Block // of the box of some code
+	diagram *diagram
 }
 
 func isMarkdown(path string) bool {
-	return slices.Contains([]string{".md", ".markdown", ".mdx", ".mdown"}, strings.ToLower(filepath.Ext(path)))
+	return slices.Contains([]string{".md", ".markdown", ".mdx", ".mdown", ".mmd", ".mermaid"}, strings.ToLower(filepath.Ext(path)))
 }
 
 /* Modes */
@@ -281,11 +273,15 @@ func (u *UI) parseMarkdown(d *doc) {
 		return
 	}
 	text, version, t := d.buf.Text(), d.buf.Version, u.t
+	if isMermaid(d.path) {
+		text = "```mermaid\n" + text + "\n```"
+	}
 	if m.tooBig = len(text) > maxPreview; m.tooBig {
 		m.blocks, m.version, m.theme = []*markdown.Block{}, version, t
 		return
 	}
 	m.parsing = true
+	known, sizes := m.diagrams, u.f.measurer()
 	u.async(func() func() {
 		blocks := markdown.Parse(text)
 		if blocks == nil {
@@ -293,9 +289,12 @@ func (u *UI) parseMarkdown(d *doc) {
 		}
 		colors := map[*markdown.Block][][]span{}
 		colorBlocks(blocks, colors, t)
+		diagrams := map[string]*diagram{}
+		layoutDiagrams(blocks, known, diagrams, sizes)
 		return func() {
 			m.parsing = false
 			m.blocks, m.colors, m.version, m.theme = blocks, colors, version, t
+			m.diagrams = diagrams
 		}
 	})
 }
@@ -352,7 +351,7 @@ func (u *UI) drawPreview(p *core.Pane, d *doc, r rect) {
 	under := func(q image.Point) *mdItem {
 		q = q.Sub(origin)
 		for i := range m.items {
-			if it := &m.items[i]; (it.link != "" || it.kind == mdCheck) && q.In(it.r) {
+			if it := &m.items[i]; (it.link != "" || it.kind == mdCheck || it.kind == mdImage || it.kind == mdDiagram) && q.In(it.r) {
 				return it
 			}
 		}
@@ -362,8 +361,8 @@ func (u *UI) drawPreview(p *core.Pane, d *doc, r rect) {
 	if u.mouse.In(r) {
 		if it := under(u.mouse); it != nil {
 			h.cursor = pointer.CursorPointer
-			if it.kind != mdCheck {
-				h.tip = it.link
+			if h.tip = it.link; it.link == "" && it.kind != mdCheck {
+				h.tip = "Enlarge"
 			}
 		}
 	}
@@ -371,10 +370,15 @@ func (u *UI) drawPreview(p *core.Pane, d *doc, r rect) {
 		u.focusPane(p.ID)
 		q := e.Position.Round()
 		if it := under(q); it != nil {
-			if it.kind == mdCheck {
+			switch {
+			case it.kind == mdCheck:
 				u.toggleTask(d, it.line)
-			} else {
+			case it.link != "":
 				u.followMarkdown(d, it.link)
+			case it.kind == mdDiagram:
+				u.overlay = &viewer{diagram: it.diagram}
+			default:
+				u.overlay = &viewer{picture: u.images[it.text]}
 			}
 			return
 		}
@@ -429,13 +433,9 @@ func (u *UI) drawItem(p *core.Pane, it *mdItem, r rect) {
 	case mdCells:
 		u.code(u.grid(it.size), r.Min.X, r.Min.Y, it.code, it.spans, u.t.text)
 	case mdImage:
-		if img := u.images[it.text]; img != nil && img.ready {
-			s := float32(r.Dx()) / float32(img.op.Size().X)
-			defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(s, s)).Offset(pt(r.Min.X, r.Min.Y))).Push(u.ops).Pop()
-			defer clip.Rect{Max: img.op.Size()}.Push(u.ops).Pop()
-			img.op.Add(u.ops)
-			paint.PaintOp{}.Add(u.ops)
-		}
+		u.drawPicture(u.images[it.text], r)
+	case mdDiagram:
+		u.drawScene(it.diagram.scene, pt(r.Min.X, r.Min.Y), float32(r.Dx())/float32(it.diagram.scene.Width))
 	case mdDot:
 		u.dot(r.Min.X+r.Dx()/2, mid, 5, it.c)
 	case mdCheck:
@@ -496,82 +496,5 @@ func (u *UI) followMarkdown(d *doc, link string) {
 			return
 		}
 		u.openFile(path, 0)
-	}
-}
-
-/* Images */
-
-type mdPicture struct {
-	op    paint.ImageOp
-	ready bool
-	mod   time.Time
-}
-
-// picture returns a local image, which shows up later if it is not loaded yet.
-// Remote ones are never fetched: opening a file must not call anyone.
-func (u *UI) picture(path string) *mdPicture {
-	if img := u.images[path]; img != nil {
-		return img
-	}
-	img := &mdPicture{}
-	u.images[path] = img
-	u.async(func() func() {
-		src, mod := loadPicture(path)
-		return func() {
-			img.mod = mod
-			if src != nil {
-				img.op, img.ready = paint.NewImageOp(src), true
-				u.pictures++
-			}
-		}
-	})
-	return img
-}
-
-func loadPicture(path string) (image.Image, time.Time) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, time.Time{}
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, time.Time{}
-	}
-	c, _, err := image.DecodeConfig(f)
-	if err != nil || c.Width*c.Height > maxImageArea || c.Width < 1 || c.Height < 1 {
-		return nil, info.ModTime()
-	}
-	if _, err := f.Seek(0, 0); err != nil {
-		return nil, info.ModTime()
-	}
-	src, _, err := image.Decode(f)
-	if err != nil {
-		return nil, info.ModTime()
-	}
-	side := max(c.Width, c.Height)
-	if side <= maxImageSide {
-		return src, info.ModTime()
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, max(1, c.Width*maxImageSide/side), max(1, c.Height*maxImageSide/side)))
-	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
-	return dst, info.ModTime()
-}
-
-// reloadPictures forgets the images that changed on disk.
-func (u *UI) reloadPictures() {
-	for path, img := range u.images {
-		u.async(func() func() {
-			info, err := os.Stat(path)
-			if err != nil || info.ModTime().Equal(img.mod) {
-				return nil
-			}
-			return func() {
-				if u.images[path] == img && !img.mod.IsZero() || err == nil && img.mod.IsZero() && !img.ready {
-					delete(u.images, path)
-					u.pictures++
-				}
-			}
-		})
 	}
 }

@@ -30,6 +30,9 @@ func init() {
 	}
 	commands = []command{
 		{"Scratch terminal", "cmd+e", onTab(func(u *UI, _ *core.Tab) { u.core.ToggleScratch() })},
+		{"Notes", "cmd+n", (*UI).toggleNotes},
+		{"New note…", "", (*UI).newNote},
+		{"Open a note…", "", (*UI).pickNote},
 		{"Run a command in a temporary window…", "cmd+r", (*UI).openQuick},
 		{"Float or tile the window", "cmd+g", onTab(func(u *UI, _ *core.Tab) { u.core.ToggleFloat() })},
 		{"Send the window to the shelf", "cmd+m", onTab(func(u *UI, t *core.Tab) { u.core.Shelve(t.Focus) })},

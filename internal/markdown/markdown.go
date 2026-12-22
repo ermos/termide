@@ -6,6 +6,7 @@ import (
 	"html"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -56,6 +57,7 @@ type Span struct {
 	Bold, Italic, Code, Strike bool
 	Link                       string
 	Image                      string // its address, Text being the alternative
+	Width                      int    // of the image, 0 if it does not say
 	Break                      bool
 }
 
@@ -323,7 +325,7 @@ func unescape(s string) string { return html.UnescapeString(escaped.ReplaceAllSt
 var (
 	hidden  = regexp.MustCompile(`(?is)<!--.*?-->|<(script|style)\b.*?</(script|style)>`)
 	htmlTag = regexp.MustCompile(`(?s)<(/?[a-zA-Z][\w-]*)([^>]*)>`)
-	attr    = regexp.MustCompile(`(?is)\b(src|alt|href)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	attr    = regexp.MustCompile(`(?is)\b(src|alt|href|width)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)
 	blanks  = regexp.MustCompile(`\s+`)
 )
 
@@ -342,7 +344,7 @@ func fromHTML(s string) []Span {
 		at = m[1]
 		attrs := map[string]string{}
 		for _, a := range attr.FindAllStringSubmatch(s[m[4]:m[5]], -1) {
-			attrs[strings.ToLower(a[1])] = html.UnescapeString(a[2] + a[3])
+			attrs[strings.ToLower(a[1])] = html.UnescapeString(a[2] + a[3] + a[4])
 		}
 		switch strings.ToLower(s[m[2]:m[3]]) {
 		case "a":
@@ -350,7 +352,8 @@ func fromHTML(s string) []Span {
 		case "/a":
 			link = ""
 		case "img":
-			out = append(out, Span{Image: attrs["src"], Text: attrs["alt"], Link: link})
+			width, _ := strconv.Atoi(strings.TrimSuffix(attrs["width"], "px"))
+			out = append(out, Span{Image: attrs["src"], Text: attrs["alt"], Link: link, Width: max(width, 0)})
 		case "br", "/p", "/div", "/h1", "/h2", "/h3", "/li", "/summary":
 			out = append(out, Span{Break: true})
 		}
