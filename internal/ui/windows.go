@@ -330,6 +330,7 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 	}
 	x = u.str(x, y, name, 12, sansBold, c, max(right-x, 1)) + u.dp(10)
 	x = u.portChips(p, x, right, y)
+	x = u.viewChoices(p, x, right, y)
 	detail := ""
 	switch {
 	case p.Owner != "" && u.core.Panes[p.Owner] != nil:

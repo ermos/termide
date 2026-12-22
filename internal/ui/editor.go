@@ -38,6 +38,12 @@ type doc struct {
 	y, x     int // scroll, in pixels and columns
 	follow   bool
 	find     *field
+	rows     []row
+	rowsFor  rowsKey
+	goal     int // column kept when moving through shorter rows
+	goalAt   edit.Pos
+	view     mdView
+	md       mdDoc
 }
 
 type span struct {
@@ -127,6 +133,7 @@ func (u *UI) reloadDocs() {
 			}
 		})
 	}
+	u.reloadPictures()
 	for f, v := range u.diffs {
 		if f.Rev == "" { // a commit never changes
 			u.loadDiff(f, v)
@@ -204,6 +211,8 @@ func (u *UI) drawEditor(p *core.Pane, pv *paneView, r rect, focused bool) {
 	pv.content = r
 	if f := p.Files[p.Active]; f.Diff() {
 		u.drawDiff(p, f, r)
+	} else if isMarkdown(f.Path) {
+		u.drawMarkdown(p, u.doc(f.Path), r, focused)
 	} else {
 		u.drawDoc(p, u.doc(f.Path), r, focused)
 	}
@@ -282,28 +291,37 @@ func (u *UI) drawDoc(p *core.Pane, d *doc, r rect, focused bool) {
 	gutter := (len(itoa(len(d.buf.Lines)))+2)*g.w + u.dp(4)
 	x0 := r.Min.X + gutter
 	cols := max(1, (r.Max.X-x0)/g.w-1)
+	wrap := isMarkdown(d.path)
+	if wrap {
+		d.layout(cols)
+		d.x = 0
+	} else {
+		d.layout(0)
+	}
 	if d.follow {
-		d.follow = false
-		cy := d.buf.Cur.Line * lineH
+		d.follow, d.md.leads = false, false
+		cy := d.rowOf(d.buf.Cur) * lineH
 		if d.y < -1<<19 {
 			d.y = cy - r.Dy()/2
 		}
 		d.y = min(max(d.y, cy+2*lineH-r.Dy()), cy)
-		at := column(d.buf.Lines[d.buf.Cur.Line], d.buf.Cur.Col)
-		d.x = min(max(d.x, at-cols), at)
+		if at := column(d.buf.Lines[d.buf.Cur.Line], d.buf.Cur.Col); !wrap {
+			d.x = min(max(d.x, at-cols), at)
+		}
 	}
-	total := len(d.buf.Lines)*lineH + r.Dy()/2
+	total := len(d.rows)*lineH + r.Dy()/2
 	d.y = min(max(d.y, 0), max(0, total-r.Dy()))
 
 	pos := func(e pointer.Event) edit.Pos {
 		q := e.Position.Round()
-		line := min(max(floorDiv(q.Y-r.Min.Y+d.y, lineH), 0), len(d.buf.Lines)-1)
-		return edit.Pos{Line: line, Col: position(d.buf.Lines[line], max(0, (q.X-x0+g.w/2)/g.w+d.x))}
+		w := d.rows[min(max(floorDiv(q.Y-r.Min.Y+d.y, lineH), 0), len(d.rows)-1)]
+		return edit.Pos{Line: w.line, Col: w.from + position(d.text(w), max(0, (q.X-x0+g.w/2)/g.w+d.x))}
 	}
 	u.hit(hit{
 		r: r, id: "doc:" + p.ID, cursor: pointer.CursorText,
 		press: func(e pointer.Event, clicks int) {
 			u.focusPane(p.ID)
+			d.md.leads = false
 			d.buf.MoveTo(pos(e), e.Modifiers.Contain(key.ModShift))
 			switch clicks {
 			case 2:
@@ -331,6 +349,7 @@ func (u *UI) drawDoc(p *core.Pane, d *doc, r rect, focused bool) {
 		},
 		scroll: func(e pointer.Event) {
 			d.y += int(e.Scroll.Y)
+			d.md.leads = false
 			if dx := int(e.Scroll.X) / g.w; dx != 0 {
 				d.x = max(0, d.x+dx)
 			}
@@ -338,10 +357,11 @@ func (u *UI) drawDoc(p *core.Pane, d *doc, r rect, focused bool) {
 	})
 	from, to := d.buf.Selection()
 	u.within(r, func() {
-		first := d.y / lineH
-		for i := first; i < len(d.buf.Lines) && r.Min.Y+i*lineH-d.y < r.Max.Y; i++ {
-			y := r.Min.Y + i*lineH - d.y
-			line := d.buf.Lines[i]
+		current := d.rowOf(d.buf.Cur)
+		for k := d.y / lineH; k < len(d.rows) && r.Min.Y+k*lineH-d.y < r.Max.Y; k++ {
+			y := r.Min.Y + k*lineH - d.y
+			w := d.rows[k]
+			i, line := w.line, d.text(w)
 			c := u.t.faint
 			if i == d.buf.Cur.Line {
 				if focused && from == to {
@@ -352,26 +372,30 @@ func (u *UI) drawDoc(p *core.Pane, d *doc, r rect, focused bool) {
 			if u.commented(d.path, i+1) {
 				u.fill(image.Rect(r.Min.X, y, r.Min.X+u.dp(3), y+lineH), u.t.accent)
 			}
-			n := itoa(i + 1)
-			u.cells(g, x0-(len(n)+1)*g.w-u.dp(4), y+u.dp(1), 0, []rune(n), mono, c)
+			if w.from == 0 {
+				n := itoa(i + 1)
+				u.cells(g, x0-(len(n)+1)*g.w-u.dp(4), y+u.dp(1), 0, []rune(n), mono, c)
+			}
 			u.within(image.Rect(x0, y, r.Max.X, y+lineH), func() {
 				if from != to && i >= from.Line && i <= to.Line {
 					a, b := 0, column(line, len(line))+1
 					if i == from.Line {
-						a = column(line, from.Col)
+						a = column(line, max(from.Col-w.from, 0))
 					}
 					if i == to.Line {
-						b = column(line, to.Col)
+						b = min(b, column(line, max(to.Col-w.from, 0)))
 					}
-					u.fill(image.Rect(x0+(a-d.x)*g.w, y, x0+(b-d.x)*g.w, y+lineH), u.t.selection)
+					if a < b {
+						u.fill(image.Rect(x0+(a-d.x)*g.w, y, x0+(b-d.x)*g.w, y+lineH), u.t.selection)
+					}
 				}
 				var spans []span
 				if i < len(d.colors) {
-					spans = d.colors[i]
+					spans = shift(d.colors[i], w.from, w.to)
 				}
 				u.code(g, x0-d.x*g.w, y+u.dp(1), line, spans, u.t.text)
-				if focused && i == d.buf.Cur.Line && u.input == nil && u.overlay == nil {
-					x := x0 + (column(line, d.buf.Cur.Col)-d.x)*g.w
+				if focused && k == current && u.input == nil && u.overlay == nil {
+					x := x0 + (column(line, d.buf.Cur.Col-w.from)-d.x)*g.w
 					if u.composing {
 						x += u.cells(g, x, y, 0, []rune(u.typed), mono, u.t.accent) * g.w
 					}
@@ -420,7 +444,14 @@ func (u *UI) colorize(d *doc) {
 // highlight returns the colored parts of each line.
 func highlight(path, text string, t *theme) [][]span {
 	lexer := lexers.Match(filepath.Base(path))
-	if lexer == nil || len(text) > maxColored {
+	if lexer == nil {
+		return nil
+	}
+	return highlightWith(lexer, text, t)
+}
+
+func highlightWith(lexer chroma.Lexer, text string, t *theme) [][]span {
+	if len(text) > maxColored {
 		return nil
 	}
 	tokens, err := chroma.Coalesce(lexer).Tokenise(nil, text)
@@ -477,8 +508,13 @@ func (u *UI) activeDoc(p *core.Pane) *doc {
 	return nil
 }
 
-func (u *UI) editorText(p *core.Pane, s string) {
+func (u *UI) editorText(p *core.Pane, s string, pasted bool) {
 	if d := u.activeDoc(p); d != nil {
+		if md := isMarkdown(d.path); md && d.view == mdPreview {
+			return // typing out of sight
+		} else if text := d.buf.Selected(); md && pasted && text != "" && webAddress.MatchString(s) {
+			s = "[" + text + "](" + s + ")"
+		}
 		d.buf.Insert(s)
 		d.follow = true
 	}
@@ -492,8 +528,37 @@ func (u *UI) editorKey(p *core.Pane, chord string) {
 		}
 		return
 	}
+	md := isMarkdown(d.path)
+	if md && d.view == mdPreview {
+		u.previewKey(p, d, chord)
+		return
+	}
 	d.follow = true
 	page := max(1, u.paneView(p.ID).content.Dy()/(u.grid(float32(u.core.Config.FontSize)).h+u.dp(2))-2)
+	if md {
+		extend := strings.HasPrefix(chord, "shift+")
+		switch strings.TrimPrefix(chord, "shift+") {
+		case "up":
+			d.moveRows(-1, extend)
+			return
+		case "down":
+			d.moveRows(1, extend)
+			return
+		case "pageup":
+			d.moveRows(-page, extend)
+			return
+		case "pagedown":
+			d.moveRows(page, extend)
+			return
+		}
+		if chord == "enter" {
+			d.buf.ContinueList()
+			return
+		}
+		if chord == "tab" && d.buf.IndentItem() {
+			return
+		}
+	}
 	switch chord {
 	case "enter", "shift+enter":
 		d.buf.NewLine()
@@ -517,6 +582,7 @@ func (u *UI) editorFind(p *core.Pane) {
 	if d == nil {
 		return
 	}
+	d.showSource()
 	if d.find == nil {
 		d.find = newField("Find")
 		d.find.change = func() {
@@ -776,6 +842,11 @@ func (u *UI) comment(p *core.Pane) {
 			}
 		}
 	} else if d := u.activeDoc(p); d != nil {
+		if isMarkdown(d.path) && d.view == mdPreview {
+			d.showSource()
+			u.say("Select lines of the source first")
+			return
+		}
 		from, to := d.buf.Selection()
 		c.from, c.to = from.Line+1, to.Line+1
 		for i := from.Line; i <= to.Line; i++ {

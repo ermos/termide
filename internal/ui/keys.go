@@ -57,6 +57,8 @@ func init() {
 		{"Command palette", "shift+cmd+p", func(u *UI) { u.toggle(newPalette(u, false)) }},
 		{"Open file…", "cmd+p", func(u *UI) { u.toggle(newPalette(u, true)) }},
 		{"Ports in use…", "", (*UI).openPorts},
+		{"Markdown: next view (preview, split, edit)", "shift+cmd+v", (*UI).cycleMarkdown},
+		{"New Markdown file…", "", (*UI).newMarkdown},
 		{"New tab", "cmd+t", func(u *UI) { u.input = nil; u.core.OpenTab("", "") }},
 		{"Split right", "cmd+d", func(u *UI) { u.input = nil; u.core.Split(core.Row, "", "") }},
 		{"Split down", "shift+cmd+d", func(u *UI) { u.input = nil; u.core.Split(core.Col, "", "") }},
@@ -160,6 +162,9 @@ func (u *UI) key(e key.Event) {
 	if a, ok := alias[chord]; ok {
 		name = a
 	}
+	if u.markdownKey(chord) {
+		return
+	}
 	for i := range commands {
 		if c := &commands[i]; c.keys == name && c.keys != "" {
 			c.run(u)
@@ -213,7 +218,7 @@ func (u *UI) text(s string, pasted bool) {
 	switch {
 	case p == nil:
 	case p.Kind == core.Editor:
-		u.editorText(p, s)
+		u.editorText(p, s, pasted)
 	case p.Session == nil:
 	case pasted:
 		u.send(p, p.Screen.EncodePaste(s))

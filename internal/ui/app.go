@@ -78,6 +78,8 @@ type UI struct {
 	diffs    map[core.File]*diffView
 	gotos    map[string]int
 	known    map[string]lookup
+	images   map[string]*mdPicture
+	pictures int // grows when images change
 	comments []comment
 	main     rect // area of the windows
 
@@ -112,7 +114,7 @@ func New(c *core.Core, win Window) (*UI, error) {
 	u := &UI{
 		core: c, win: win, clip: rect{Max: image.Pt(1<<20, 1<<20)},
 		panes: map[string]*paneView{}, scrolls: map[string]int{}, docs: map[string]*doc{}, diffs: map[core.File]*diffView{},
-		gotos: map[string]int{}, known: map[string]lookup{}, tree: map[string][]files.Entry{}, open: map[string]bool{},
+		gotos: map[string]int{}, known: map[string]lookup{}, images: map[string]*mdPicture{}, tree: map[string][]files.Entry{}, open: map[string]bool{},
 		message: newField("Commit message"), query: newField("Search in project"),
 	}
 	c.Redraw = win.Invalidate
