@@ -109,7 +109,7 @@ type UI struct {
 // New prepares the interface of a core that is not started yet.
 func New(c *core.Core, win Window) (*UI, error) {
 	u := &UI{
-		core: c, win: win, sidebar: true, clip: rect{Max: image.Pt(1<<20, 1<<20)},
+		core: c, win: win, clip: rect{Max: image.Pt(1<<20, 1<<20)},
 		panes: map[string]*paneView{}, scrolls: map[string]int{}, docs: map[string]*doc{}, diffs: map[core.File]*diffView{},
 		gotos: map[string]int{}, tree: map[string][]files.Entry{}, open: map[string]bool{},
 		message: newField("Commit message"), query: newField("Search in project"),

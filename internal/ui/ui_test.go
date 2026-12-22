@@ -227,6 +227,16 @@ func TestWindows(t *testing.T) {
 	d.wait("the failure", func() bool { return d.focused().Hint != nil })
 	d.shot("1-terminal")
 
+	// The keyboard goes back to the terminal when the sidebar goes away.
+	d.press("shift+cmd+f")
+	if !d.sidebar || d.input != d.query {
+		t.Error("the search did not open")
+	}
+	d.press("cmd+b")
+	if d.sidebar || d.input != nil {
+		t.Error("the search kept the keyboard")
+	}
+
 	first := d.focused()
 	d.press("cmd+d")
 	d.press("shift+cmd+d")
