@@ -344,7 +344,11 @@ func (u *UI) copy(s string) {
 	}
 }
 
-func (u *UI) paste() { u.gtx.Execute(clipboard.ReadCmd{Tag: u}) }
+func (u *UI) paste() {
+	if !u.pasteImages() {
+		u.gtx.Execute(clipboard.ReadCmd{Tag: u})
+	}
+}
 
 func (u *UI) pointer(e pointer.Event) {
 	p := e.Position.Round()

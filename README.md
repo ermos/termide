@@ -82,6 +82,11 @@ opened it. `"webImages": false` in the settings shows links instead. Addresses o
 machine and local network are never called. PNG, JPEG, GIF, WebP, BMP and SVG files open
 as images too.
 
+Paste a screenshot (⌃⇧⌘4 copies one) or an image copied from a browser or the Finder in
+a Markdown file or a note: it is kept in `~/.termide/images` and its link is written for
+you. In a terminal or another file, a pasted screenshot gives its path, which Claude
+opens as an image. Removing the link leaves the image in the folder.
+
 ## Notes
 
 ⌘N opens your notes from any tab, ready to type, with their preview. They are Markdown
