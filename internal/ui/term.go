@@ -2,10 +2,6 @@ package ui
 
 import (
 	"image"
-	"os"
-	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -57,12 +53,6 @@ type paneView struct {
 	matches  []vt.Pos
 	match    int
 	link     link
-}
-
-type link struct {
-	line, from, to int
-	target         string
-	row            int // line number in the file
 }
 
 func (u *UI) paneView(id string) *paneView {
@@ -492,61 +482,6 @@ func (u *UI) selected(p *core.Pane) string {
 		return ""
 	}
 	return p.Screen.Range(pv.sel.bounds())
-}
-
-var (
-	urlPattern  = regexp.MustCompile(`https?://[^\s"'<>\x60│]+`)
-	pathPattern = regexp.MustCompile(`(~/|\.{1,2}/|/)?[\w@.+-]+(/[\w@.+-]+)*(:\d+)?`)
-)
-
-func (u *UI) linkAt(p *core.Pane, at vt.Pos) link {
-	if uri := p.Screen.Link(at); uri != "" {
-		return link{line: at.Y, from: at.X, to: at.X + 1, target: uri}
-	}
-	text, ok := p.Screen.LineText(at.Y)
-	if !ok {
-		return link{}
-	}
-	cols := func(bytes int) int { r := []rune(text[:bytes]); return column(r, len(r)) }
-	for _, m := range urlPattern.FindAllStringIndex(text, -1) {
-		target := strings.TrimRight(text[m[0]:m[1]], ".,;:)]}")
-		if from, to := cols(m[0]), cols(m[0]+len(target)); at.X >= from && at.X < to {
-			return link{line: at.Y, from: from, to: to, target: target}
-		}
-	}
-	for _, m := range pathPattern.FindAllStringIndex(text, -1) {
-		from, to := cols(m[0]), cols(m[1])
-		if at.X < from || at.X >= to {
-			continue
-		}
-		path, row := text[m[0]:m[1]], 0
-		if i := strings.LastIndexByte(path, ':'); i > 0 {
-			row, _ = strconv.Atoi(path[i+1:])
-			path = path[:i]
-		}
-		if rest, ok := strings.CutPrefix(path, "~/"); ok {
-			path = filepath.Join(u.core.Home, rest)
-		} else if !filepath.IsAbs(path) {
-			path = filepath.Join(p.CWD, path)
-		}
-		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
-			return link{line: at.Y, from: from, to: to, target: path, row: row}
-		}
-	}
-	return link{}
-}
-
-func (u *UI) follow(l link) {
-	if filepath.IsAbs(l.target) {
-		u.openFile(l.target, l.row)
-		return
-	}
-	// A program decides what a link points to, so only the web is allowed.
-	if strings.HasPrefix(l.target, "http://") || strings.HasPrefix(l.target, "https://") {
-		openExternal(l.target)
-	} else {
-		u.say("This link is not a web address: " + l.target)
-	}
 }
 
 /* Search */

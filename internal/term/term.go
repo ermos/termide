@@ -275,6 +275,60 @@ func (s *Session) control(fn func(fd int) error) error {
 	return inner
 }
 
+// Processes maps what runs in the sessions, without the shells, to their IDs.
+func (m *Manager) Processes() map[int]string {
+	shells := map[int]string{}
+	for _, s := range m.all() {
+		shells[s.cmd.Process.Pid] = s.ID
+	}
+	all, err := unix.SysctlKinfoProcSlice("kern.proc.all")
+	if err != nil {
+		return nil
+	}
+	parents := map[int]int{}
+	for _, p := range all {
+		parents[int(p.Proc.P_pid)] = int(p.Eproc.Ppid)
+	}
+	owned := map[int]string{}
+	for pid := range parents {
+		if shells[pid] != "" {
+			continue
+		}
+		// A server may have lost its parent, or have left the session.
+		if sid, err := unix.Getsid(pid); err == nil && shells[sid] != "" {
+			owned[pid] = shells[sid]
+			continue
+		}
+		at := pid
+		for range 32 {
+			if at = parents[at]; at <= 1 {
+				break
+			}
+			if shells[at] != "" {
+				owned[pid] = shells[at]
+				break
+			}
+		}
+	}
+	return owned
+}
+
+// Stop asks a process to end. Unless alone is set, its whole job is interrupted
+// first, as Ctrl+C does.
+func (m *Manager) Stop(pid int, alone bool) error {
+	if pid <= 1 {
+		return errors.New("no such process")
+	}
+	if !alone {
+		group, err := unix.Getpgid(pid)
+		sid, _ := unix.Getsid(pid)
+		if err == nil && group > 1 && group != sid && m.Processes()[pid] != "" {
+			return syscall.Kill(-group, syscall.SIGINT)
+		}
+	}
+	return syscall.Kill(pid, syscall.SIGTERM)
+}
+
 // Activity describes what a terminal is running right now.
 type Activity struct {
 	ID         string

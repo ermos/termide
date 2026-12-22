@@ -49,6 +49,7 @@ type File struct {
 	Path string `json:"path"`
 	Root string `json:"root,omitempty"` // set for diffs
 	Base string `json:"base,omitempty"`
+	Rev  string `json:"rev,omitempty"` // set for a commit, whose path is only a name
 }
 
 func (f File) Diff() bool { return f.Root != "" }
@@ -74,6 +75,7 @@ type Pane struct {
 	Finished bool          `json:"-"` // that command ended
 	Code     int           `json:"-"`
 	Hint     *vt.Command   `json:"-"` // last failure, until dismissed
+	Taken    *Listener     `json:"-"` // who holds the port that Hint is about
 	Agent    *agent.Agent  `json:"-"`
 	commands int
 	kept     bool // the user touched it, so it is not tidied away
@@ -156,17 +158,19 @@ type Core struct {
 	Focused   bool
 	LastAgent string
 
-	dataDir  string
-	socket   string
-	shell    *shell.Integration
-	terms    *term.Manager
-	tracker  *agent.Tracker
-	server   *agent.Server
-	statuses map[string]agent.Status
-	closing  bool
-	saved    string
-	outputs  map[string]string // last text saved for each terminal
-	changed  chan struct{}     // closed and replaced when a terminal progresses
+	dataDir   string
+	socket    string
+	shell     *shell.Integration
+	terms     *term.Manager
+	tracker   *agent.Tracker
+	server    *agent.Server
+	statuses  map[string]agent.Status
+	listeners []Listener // programs of the windows that listen on a port
+	scan      sync.Mutex // held while looking for them
+	closing   bool
+	saved     string
+	outputs   map[string]string // last text saved for each terminal
+	changed   chan struct{}     // closed and replaced when a terminal progresses
 }
 
 // New prepares the state without starting anything.
@@ -1077,7 +1081,8 @@ func (c *Core) commandChanged(p *Pane) {
 	}
 	p.commands = cmd.Count
 	if cmd.Code != 0 && cmd.Code != 130 && cmd.Text != "" && p.Agent == nil {
-		p.Hint = &cmd
+		p.Hint, p.Taken = &cmd, nil
+		c.findTaken(p)
 	}
 	c.OnActivity()
 	if p.Command == "" || p.Finished || cmd.Text == "" && cmd.Count == 1 && !p.Screen.StartsCommands() {
@@ -1195,9 +1200,14 @@ func resumeCommand(a *agent.Agent) string {
 
 func (c *Core) poll() {
 	outputs := time.Now()
+	var scanned, active time.Time
 	for range time.Tick(pollInterval) {
-		now := time.Now()
+		now, running := time.Now(), false
 		for _, act := range c.terms.Activities() {
+			running = running || act.Argv != nil
+			if act.LastOutput.After(active) {
+				active = act.LastOutput
+			}
 			busy := now.Sub(act.LastOutput) < 1500*time.Millisecond && now.Sub(act.LastInput) > time.Second
 			c.tracker.Observe(act.ID, agent.Detect(act.Argv), busy)
 		}
@@ -1212,6 +1222,18 @@ func (c *Core) poll() {
 			c.saveOutputs()
 		}
 		c.Unlock()
+		// Most servers say something when they start, and shells when they end.
+		wait := portsInterval
+		if now.Sub(active) > portsSettle {
+			wait = quietInterval
+		}
+		if now.Sub(scanned) > wait && (running || now.Sub(active) < portsSettle) {
+			scanned = now
+			if c.scan.TryLock() { // the last one may still run on a busy machine
+				c.scan.Unlock()
+				go c.scanPorts()
+			}
+		}
 	}
 }
 

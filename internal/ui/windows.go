@@ -329,6 +329,7 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 		c = u.t.text
 	}
 	x = u.str(x, y, name, 12, sansBold, c, max(right-x, 1)) + u.dp(10)
+	x = u.portChips(p, x, right, y)
 	detail := ""
 	switch {
 	case p.Owner != "" && u.core.Panes[p.Owner] != nil:
@@ -466,6 +467,21 @@ func (u *UI) footer(p *core.Pane, r rect) int {
 		return buttons(u.t.attention, ask.Summary, func(right int) int {
 			right = button(right, "deny", "Deny", false, func() { u.decide(ask.ID, false) })
 			return button(right, "allow", "Allow", true, func() { u.decide(ask.ID, true) })
+		})
+	case p.Hint != nil && p.Taken != nil:
+		l := *p.Taken
+		return buttons(u.t.attention, fmt.Sprintf("Port %d is held by %s%s", l.Port, l.Program, u.whereabouts(l)), func(right int) int {
+			right = button(right, "dismiss", "Dismiss", false, func() { p.Hint = nil })
+			if l.Pane != p.ID && u.core.Panes[l.Pane] != nil {
+				right = button(right, "holder", "Go to it", false, func() { u.goTo(l.Pane) })
+			}
+			return button(right, "free", "Stop it and retry", true, func() {
+				u.stopPort(l, func() {
+					if u.core.Panes[p.ID] == p {
+						u.core.Retry(p)
+					}
+				})
+			})
 		})
 	case p.Quick && p.Finished:
 		c, msg := u.t.added, "Done. Enter closes this window."
@@ -765,7 +781,7 @@ func (u *UI) savedTabs() []paletteItem {
 			detail += " in " + u.core.Short(p.CWD)
 		}
 		list = append(list, paletteItem{
-			title: s.Tab.Name, detail: detail,
+			title: s.Tab.Name, detail: detail, tip: "Forget",
 			run: func(u *UI) { u.input = nil; u.core.OpenSaved(s) },
 			remove: func(u *UI) {
 				u.confirm("Forget "+s.Tab.Name+"?", "Its windows and their text are deleted.", "Forget", func() { u.core.Forget(s) })

@@ -33,6 +33,27 @@ A tab holds tiles, floating windows and a shelf.
 Double click the empty part of the top bar to zoom the application, and drag it to
 move it. Drag a floating window by its header and resize it by its edges.
 
+## Ports
+
+A window shows the ports its programs listen on, next to its name. Click one to
+open it in the browser, copy its address or stop its program.
+
+When a command fails because its port is taken, Termide says which program holds
+it and in which window, and offers to stop it and run the command again. It asks
+first if that program was not started in Termide. "Ports in use" in the command
+palette lists every port.
+
+## Links
+
+Point at something in a terminal with ⌘ held, and click it if it is underlined.
+
+| Text | Opens |
+| --- | --- |
+| `main.go:42` | The file at that line |
+| `https://…`, `localhost:3000` | The browser |
+| `a1ca4c7` | The commit, with its message and its changes |
+| `#12`, `owner/repo#12`, `!12` on GitLab | The issue or pull request, on the site of the `origin` remote |
+
 ## Saved tabs
 
 | Keys | Action |
@@ -74,7 +95,7 @@ Type `claude` in any terminal: Termide follows it without any setup.
 | ⌘L, ⌘↩ | Comment the selection, send the comments |
 | ⇧⌘E | Fix the last failed command |
 | ⌘P, ⇧⌘P, ⇧⌘F | Open file, commands, search in project |
-| ⌘ click | Open a path or URL printed in a terminal |
+| ⌘ click | Open a path, URL, commit or pull request printed in a terminal |
 
 The command palette lists the rest.
 

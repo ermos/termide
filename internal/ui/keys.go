@@ -56,6 +56,7 @@ func init() {
 
 		{"Command palette", "shift+cmd+p", func(u *UI) { u.toggle(newPalette(u, false)) }},
 		{"Open file…", "cmd+p", func(u *UI) { u.toggle(newPalette(u, true)) }},
+		{"Ports in use…", "", (*UI).openPorts},
 		{"New tab", "cmd+t", func(u *UI) { u.input = nil; u.core.OpenTab("", "") }},
 		{"Split right", "cmd+d", func(u *UI) { u.input = nil; u.core.Split(core.Row, "", "") }},
 		{"Split down", "shift+cmd+d", func(u *UI) { u.input = nil; u.core.Split(core.Col, "", "") }},

@@ -56,6 +56,7 @@ type comment struct {
 }
 
 type diffView struct {
+	digits   int // of the largest line number
 	loaded   bool
 	err      string
 	rows     []edit.Row
@@ -127,7 +128,9 @@ func (u *UI) reloadDocs() {
 		})
 	}
 	for f, v := range u.diffs {
-		u.loadDiff(f, v)
+		if f.Rev == "" { // a commit never changes
+			u.loadDiff(f, v)
+		}
 	}
 }
 
@@ -210,7 +213,7 @@ func (u *UI) drawFileTabs(p *core.Pane, r rect) {
 	x, y := r.Min.X+u.dp(4), r.Min.Y+r.Dy()/2
 	for i, f := range slices.Clone(p.Files) {
 		name := filepath.Base(f.Path)
-		if f.Diff() {
+		if f.Diff() && f.Rev == "" {
 			name += "  diff"
 		}
 		w := min(u.width(name, 12, sans)+u.dp(38), u.dp(220))
@@ -533,6 +536,10 @@ func (u *UI) editorFind(p *core.Pane) {
 /* Diffs */
 
 func (u *UI) loadDiff(f core.File, v *diffView) {
+	if f.Rev != "" {
+		u.loadCommit(f, v)
+		return
+	}
 	t := u.t
 	u.async(func() func() {
 		rel, err := filepath.Rel(f.Root, f.Path)
@@ -561,6 +568,7 @@ func (u *UI) loadDiff(f core.File, v *diffView) {
 				v.open, v.from, v.to = map[int]bool{}, -1, -1
 			}
 			v.rows, v.colors, v.loaded, v.err = rows, colors, true, ""
+			v.digits = len(itoa(len(rows)))
 			v.fold()
 		}
 	})
@@ -613,7 +621,7 @@ func (u *UI) drawDiff(p *core.Pane, f core.File, r rect) {
 	}
 	g := u.grid(float32(u.core.Config.FontSize))
 	lineH := g.h + u.dp(2)
-	digits := len(itoa(len(v.rows)))
+	digits := v.digits
 	x0 := r.Min.X + (2*digits+4)*g.w
 	total := len(v.items)*lineH + u.dp(40)
 	v.y = min(max(v.y, 0), max(0, total-r.Dy()))
@@ -642,7 +650,11 @@ func (u *UI) drawDiff(p *core.Pane, f core.File, r rect) {
 				v.from, v.to = min(anchor, it.first), max(anchor, it.last)
 			}
 		},
-		menu: func(pointer.Event) {
+		menu: func(e pointer.Event) {
+			if f.Rev != "" {
+				u.commitMenu(p, f, v, v.items[item(e)].first)
+				return
+			}
 			u.menu([]menuItem{
 				{"Comment for the agent…", func() { u.comment(p) }},
 				{"Open the file", func() { u.openFile(f.Path, 0) }},
@@ -661,6 +673,9 @@ func (u *UI) drawDiff(p *core.Pane, f core.File, r rect) {
 				continue
 			}
 			row := v.rows[it.first]
+			if u.commitRow(v, it.first, full, x0) {
+				continue
+			}
 			sign := u.t.faint
 			switch row.Kind {
 			case '+':
@@ -717,6 +732,10 @@ func (u *UI) diffKey(p *core.Pane, v *diffView, chord string) {
 func (v *diffView) selected() string {
 	var b strings.Builder
 	for _, r := range v.rows[v.from : v.to+1] {
+		if r.Kind == rowText || r.Kind == rowFile || r.Kind == rowGap {
+			b.WriteString(r.Text + "\n")
+			continue
+		}
 		b.WriteString(string(rune(r.Kind)) + r.Text + "\n")
 	}
 	return b.String()
@@ -740,6 +759,12 @@ func (u *UI) comment(p *core.Pane) {
 		if v == nil || v.from < 0 {
 			u.say("Select lines first")
 			return
+		}
+		if f.Rev != "" {
+			if c.path = v.within(f); c.path == "" {
+				u.say("Select lines of a file first")
+				return
+			}
 		}
 		c.code = v.selected()
 		for _, r := range v.rows[v.from : v.to+1] {

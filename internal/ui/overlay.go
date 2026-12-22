@@ -195,6 +195,7 @@ func (q *question) draw(u *UI) {
 type paletteItem struct {
 	title, detail, keys string
 	run, remove         func(u *UI)
+	tip                 string // of the button that removes it
 }
 
 type palette struct {
@@ -369,7 +370,7 @@ func (p *palette) draw(u *UI) {
 		if it.remove != nil {
 			b := u.dp(10)
 			x := line.Max.X - u.dp(18)
-			u.iconButton(fmt.Sprintf("forget:%d", i), iconClose, image.Rect(x-b, y-b, x+b, y+b), "Forget", func() { it.remove(u) })
+			u.iconButton(fmt.Sprintf("forget:%d", i), iconClose, image.Rect(x-b, y-b, x+b, y+b), it.tip, func() { it.remove(u) })
 		}
 	}
 	if len(p.shown) == 0 {
