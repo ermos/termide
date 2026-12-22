@@ -337,6 +337,8 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 		detail = "opened by the agent"
 	case t.Scratch == id:
 		detail = "scratch"
+	case t.Notes == id:
+		detail = "notes"
 	case p.Kind == core.Terminal && p.Name+p.Command == "" && p.Agent == nil:
 		if cmd := p.Screen.LastCommand(); cmd.Running {
 			detail = cmd.Text
@@ -586,7 +588,7 @@ func (u *UI) toggleZoom() {
 func (u *UI) closePane(p *core.Pane) {
 	if p.Kind == core.Editor {
 		for _, f := range p.Files {
-			if d := u.docs[f.Path]; d != nil && d.modified() && !f.Diff() {
+			if d := u.docs[f.Path]; !f.Diff() && u.unsaved(d) {
 				u.confirmDiscard(d, func() { u.closePane(p) })
 				return
 			}
@@ -606,7 +608,7 @@ func (u *UI) closeTab(t *core.Tab) {
 	for _, id := range t.Panes() {
 		if p := u.core.Panes[id]; p.Kind == core.Editor {
 			for _, f := range p.Files {
-				if d := u.docs[f.Path]; d != nil && d.modified() && !f.Diff() {
+				if d := u.docs[f.Path]; !f.Diff() && u.unsaved(d) {
 					u.confirmDiscard(d, func() { u.closeTab(t) })
 					return
 				}
@@ -931,6 +933,9 @@ func (u *UI) drawStatus(r rect) {
 	}
 	if p := u.core.Panes[t.Scratch]; p != nil && !slices.Contains(shown(t), p.ID) {
 		chip(p, "scratch  ⌘E")
+	}
+	if p := u.core.Panes[t.Notes]; p != nil && !slices.Contains(shown(t), p.ID) {
+		chip(p, "notes  ⌘N")
 	}
 }
 

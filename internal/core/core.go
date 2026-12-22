@@ -94,6 +94,7 @@ type Tab struct {
 	Floats  []*Float `json:"floats,omitempty"` // the last one is on top
 	Shelf   []string `json:"shelf,omitempty"`
 	Scratch string   `json:"scratch,omitempty"`
+	Notes   string   `json:"notes,omitempty"`
 	Saved   bool     `json:"saved,omitempty"` // kept in the list of saved tabs when closed
 	Zoom    bool     `json:"-"`
 	last    string   // tile focused before a floating window
@@ -114,10 +115,26 @@ func (t *Tab) Panes() []string {
 		out = append(out, f.Pane)
 	}
 	out = append(out, t.Shelf...)
-	if t.Scratch != "" && !slices.Contains(out, t.Scratch) {
-		out = append(out, t.Scratch)
+	for _, id := range []string{t.Scratch, t.Notes} {
+		if id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
 	}
 	return out
+}
+
+// pops tells whether a window comes and goes with a key. Hidden, it is not on
+// the shelf.
+func (t *Tab) pops(id string) bool { return id != "" && (id == t.Scratch || id == t.Notes) }
+
+// settle makes such a window a regular one.
+func (t *Tab) settle(id string) {
+	if t.Scratch == id {
+		t.Scratch = ""
+	}
+	if t.Notes == id {
+		t.Notes = ""
+	}
 }
 
 // Place is where a window goes.
@@ -387,7 +404,7 @@ func (c *Core) Focus(id string) {
 		return
 	}
 	c.Active = slices.Index(c.Tabs, t)
-	if slices.Contains(t.Shelf, id) || t.Scratch == id && t.float(id) == nil && !t.Root.Contains(id) {
+	if slices.Contains(t.Shelf, id) || t.pops(id) && t.float(id) == nil && !t.Root.Contains(id) {
 		c.Float(id)
 	}
 	if t.Root.Contains(t.Focus) && t.Focus != id {
@@ -500,9 +517,7 @@ func (c *Core) Tile(id string) {
 	}
 	at := c.tileFocus(t)
 	c.detach(t, id)
-	if t.Scratch == id {
-		t.Scratch = "" // it became a regular window
-	}
+	t.settle(id)
 	c.tile(t, id, at, Row)
 	c.Focus(id)
 }
@@ -529,7 +544,7 @@ func (c *Core) Shelve(id string) {
 		return
 	}
 	c.detach(t, id)
-	if id != t.Scratch {
+	if !t.pops(id) {
 		t.Shelf = append(t.Shelf, id)
 	}
 	if t.Root == nil && len(t.Floats) == 0 {
@@ -561,6 +576,44 @@ func (c *Core) ToggleScratch() {
 		return
 	}
 	c.Focus(t.Scratch)
+}
+
+// ToggleNotes shows or hides the notes, which are files of the user rather than
+// of a project. first is opened if the tab has none yet.
+func (c *Core) ToggleNotes(first string) {
+	t := c.Tab()
+	switch {
+	case t == nil:
+	case c.Panes[t.Notes] == nil:
+		c.OpenNote(first)
+	case t.float(t.Notes) != nil && t.Focus == t.Notes:
+		c.Shelve(t.Notes)
+	default:
+		c.Focus(t.Notes)
+	}
+}
+
+// OpenNote shows a file in the window of the notes.
+func (c *Core) OpenNote(path string) {
+	t := c.Tab()
+	if t == nil {
+		return
+	}
+	p := c.Panes[t.Notes]
+	if p == nil {
+		p = &Pane{ID: newID(), Kind: Editor}
+		c.Panes[p.ID] = p
+		t.Notes = p.ID
+	}
+	p.open(File{Path: path})
+	c.Focus(p.ID)
+}
+
+func (p *Pane) open(f File) {
+	if p.Active = slices.Index(p.Files, f); p.Active < 0 {
+		p.Files = append(p.Files, f)
+		p.Active = len(p.Files) - 1
+	}
 }
 
 // Quick runs a command in a temporary window.
@@ -617,9 +670,7 @@ func (c *Core) Close(id string) {
 	}
 	if t != nil {
 		c.detach(t, id)
-		if t.Scratch == id {
-			t.Scratch = ""
-		}
+		t.settle(id)
 	}
 	// What an agent opened goes with it, except what is still running.
 	for _, o := range c.Panes {
@@ -813,7 +864,7 @@ func (c *Core) OpenFile(t *Tab, f File) *Pane {
 	}
 	var p *Pane
 	for _, id := range t.Panes() {
-		if c.Panes[id].Kind == Editor {
+		if c.Panes[id].Kind == Editor && id != t.Notes {
 			p = c.Panes[id]
 		}
 	}
@@ -833,12 +884,7 @@ func (c *Core) OpenFile(t *Tab, f File) *Pane {
 			t.Root = &Node{Dir: Row, Kids: []*Node{t.Root, leaf(p.ID)}, Weights: []float32{1, 1}}
 		}
 	}
-	if i := slices.Index(p.Files, f); i >= 0 {
-		p.Active = i
-	} else {
-		p.Files = append(p.Files, f)
-		p.Active = len(p.Files) - 1
-	}
+	p.open(f)
 	c.Focus(p.ID)
 	return p
 }
@@ -1313,9 +1359,7 @@ func (c *Core) adopt(t *Tab, panes map[string]*Pane) bool {
 		// left to do.
 		if p == nil || p.Owner != "" || p.Kind == Editor && len(p.Files) == 0 {
 			c.detach(t, id)
-			if t.Scratch == id {
-				t.Scratch = ""
-			}
+			t.settle(id)
 			continue
 		}
 		p.Active = min(max(p.Active, 0), max(len(p.Files)-1, 0))

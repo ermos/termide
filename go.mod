@@ -1,12 +1,13 @@
 module github.com/ermos/termide
 
-go 1.26.0
+go 1.27.1
 
 require (
 	gioui.org v0.10.3
 	gioui.org/x v0.10.3
 	github.com/alecthomas/chroma/v2 v2.27.0
 	github.com/creack/pty v1.1.24
+	github.com/firede/limu v0.6.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-text/typesetting v0.3.5
 	github.com/mattn/go-runewidth v0.0.34

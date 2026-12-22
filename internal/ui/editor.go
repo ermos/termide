@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -44,6 +45,8 @@ type doc struct {
 	goalAt   edit.Pos
 	view     mdView
 	md       mdDoc
+	edited   int // last version of a note, and when it was seen
+	editedAt time.Time
 }
 
 type span struct {
@@ -84,6 +87,10 @@ func (u *UI) openFile(path string, line int) {
 		u.gotos[path] = line
 	}
 	u.input = nil
+	if u.isNote(path) {
+		u.core.OpenNote(path)
+		return
+	}
 	u.core.OpenFile(u.core.Tab(), core.File{Path: path})
 }
 
@@ -91,6 +98,9 @@ func (u *UI) doc(path string) *doc {
 	d := u.docs[path]
 	if d == nil {
 		d = &doc{path: path, buf: edit.New(""), colored: -1}
+		if u.isNote(path) {
+			d.view = mdSplit // made to be written
+		}
 		u.docs[path] = d
 		u.async(func() func() {
 			f, err := files.Read(path)
@@ -119,10 +129,15 @@ func (u *UI) reloadDocs() {
 		if !d.loaded {
 			continue
 		}
+		was := d.disk
 		u.async(func() func() {
 			f, err := files.Read(path)
 			return func() {
 				if err != nil || f.Version == d.disk {
+					return
+				}
+				if d.disk != was { // saved since it was read
+					u.stale.Store(true)
 					return
 				}
 				if d.modified() {
@@ -186,7 +201,7 @@ func (u *UI) confirmDiscard(d *doc, then func()) {
 
 func (u *UI) closeFile(p *core.Pane, i int) {
 	f := p.Files[i]
-	if d := u.docs[f.Path]; d != nil && d.modified() && !f.Diff() {
+	if d := u.docs[f.Path]; !f.Diff() && u.unsaved(d) {
 		u.confirmDiscard(d, func() { u.core.CloseFile(p, i) })
 		return
 	}
@@ -211,6 +226,8 @@ func (u *UI) drawEditor(p *core.Pane, pv *paneView, r rect, focused bool) {
 	pv.content = r
 	if f := p.Files[p.Active]; f.Diff() {
 		u.drawDiff(p, f, r)
+	} else if isPicture(f.Path) && !u.asText[f.Path] {
+		u.drawPictureFile(p, f.Path, r)
 	} else if isMarkdown(f.Path) {
 		u.drawMarkdown(p, u.doc(f.Path), r, focused)
 	} else {
@@ -340,6 +357,9 @@ func (u *UI) drawDoc(p *core.Pane, d *doc, r rect, focused bool) {
 				{"Copy the path", func() { u.copy(d.path) }},
 				{"Show in Finder", func() { reveal(d.path) }},
 			})
+			if m, ok := u.overlay.(*menu); ok && isPicture(d.path) {
+				m.items = append(m.items, menuItem{"Show the image", func() { delete(u.asText, d.path) }})
+			}
 		},
 		drag: func(e pointer.Event) {
 			d.buf.MoveTo(pos(e), true)
@@ -399,7 +419,8 @@ func (u *UI) drawDoc(p *core.Pane, d *doc, r rect, focused bool) {
 					if u.composing {
 						x += u.cells(g, x, y, 0, []rune(u.typed), mono, u.t.accent) * g.w
 					}
-					u.fill(image.Rect(x, y, x+u.dp(1.8), y+lineH), u.t.accent)
+					u.caret = image.Rect(x, y, x+u.dp(1.8), y+lineH)
+					u.fill(u.caret, u.t.accent)
 				}
 			})
 		}
@@ -500,6 +521,9 @@ func tokenColor(k chroma.TokenType, t *theme) (rgba, bool) {
 
 func (u *UI) activeDoc(p *core.Pane) *doc {
 	if p.Active >= len(p.Files) || p.Files[p.Active].Diff() {
+		return nil
+	}
+	if path := p.Files[p.Active].Path; isPicture(path) && !u.asText[path] {
 		return nil
 	}
 	if d := u.docs[p.Files[p.Active].Path]; d != nil && d.loaded {

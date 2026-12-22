@@ -268,6 +268,9 @@ func (u *UI) drawCursor(p *core.Pane, g grid, at image.Point, f vt.Frame, active
 	x, y := at.X+f.CursorX*g.w, at.Y+f.CursorY*g.h
 	r := image.Rect(x, y, x+g.w, y+g.h)
 	c := u.t.accent
+	if active {
+		u.caret = r
+	}
 	switch {
 	case !active:
 		w := max(1, u.dp(1))

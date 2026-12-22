@@ -1,6 +1,9 @@
 APP := build/bin/Termide.app/Contents
 ICONS := build/bin/icon.iconset
 
+# Built with the Go version of the project, which it cannot check otherwise.
+LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+
 .PHONY: build run install test lint
 
 build: build/bin/icon.icns
@@ -29,5 +32,5 @@ test:
 	go test -race ./...
 
 lint:
-	golangci-lint fmt ./...
-	golangci-lint run ./...
+	$(LINT) fmt ./...
+	$(LINT) run ./...

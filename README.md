@@ -5,7 +5,7 @@ own terminal emulator, its own GPU rendering, no web view and no JavaScript.
 
 ## Build
 
-Requires macOS 14+, Go 1.26 and the Xcode command line tools.
+Requires macOS 14+, Go 1.21 or later (it downloads the version of `go.mod`) and the Xcode command line tools.
 
 ```sh
 make run       # build build/bin/Termide.app and open it
@@ -20,6 +20,7 @@ A tab holds tiles, floating windows and a shelf.
 | Keys | Action |
 | --- | --- |
 | ⌘E | Scratch terminal: appears over your work, disappears with the same key, keeps its state |
+| ⌘N | Notes: they pop up over your work and hide with the same key |
 | ⌘R | Run one command in a temporary window, closed with Enter when it is done |
 | ⌘G | Turn a tile into a floating window and back |
 | ⌘M, ⌘U | Send a window to the shelf, bring the last one back. It keeps running, point at its chip to see it |
@@ -57,7 +58,7 @@ Point at something in a terminal with ⌘ held, and click it if it is underlined
 ## Markdown
 
 A Markdown file opens as a readable page: headings, tables, tasks, notes, colored
-code and local images. ⌘ click its name in a terminal, or run `termide open plan.md`.
+code, images and Mermaid diagrams. ⌘ click its name in a terminal, or run `termide open plan.md`.
 It follows the file, so you can read a plan while an agent writes it.
 
 | Keys | Action |
@@ -70,7 +71,22 @@ Side by side, both scroll together. Double click the preview to edit that place,
 click a task to tick it, which saves the file unless it has other changes. Pasting an
 address over selected text makes a link. "New Markdown file" is in the command palette.
 
-Images from the web are shown as links, so that opening a file calls no server.
+Mermaid diagrams are drawn by Termide itself, without a browser, in the colors of the
+theme: flowcharts, sequences, states, classes, entities, Gantt, pies, mind maps, Git
+graphs and more. A diagram with a mistake shows its source and the reason. `.mmd` files
+open the same way. Click a diagram or an image to enlarge it, then scroll to move, and
+⌘ scroll, ⌘+ or ⌘- to zoom.
+
+Images of the web are loaded when a file shows them, which tells their server that you
+opened it. `"webImages": false` in the settings shows links instead. Addresses of your
+machine and local network are never called. PNG, JPEG, GIF, WebP, BMP and SVG files open
+as images too.
+
+## Notes
+
+⌘N opens your notes from any tab, ready to type, with their preview. They are Markdown
+files in `~/.termide/notes`, saved as you type. "New note" and "Open a note" are in the
+command palette.
 
 ## Saved tabs
 

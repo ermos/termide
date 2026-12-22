@@ -1,12 +1,17 @@
 package ui
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"gioui.org/io/pointer"
@@ -166,5 +171,146 @@ func TestWrapLine(t *testing.T) {
 		if at != len(l) {
 			t.Errorf("%q ends at %d", s, at)
 		}
+	}
+}
+
+const diagramSample = `# Diagrams
+
+` + "```mermaid" + `
+flowchart LR
+  user([User]) --> api[API server]
+  api -->|reads| db[(Database)]
+  api -.-> cache{Cached?}
+  cache -- yes --> user
+  subgraph jobs [Background jobs]
+    queue --> worker
+  end
+  api ==> queue
+` + "```" + `
+
+` + "```mermaid" + `
+sequenceDiagram
+  participant C as Client
+  participant S as Server
+  C->>+S: POST /login
+  alt valid
+    S-->>-C: 200, token
+  else refused
+    S-->>C: 401
+  end
+  Note over C,S: The token lasts an hour
+` + "```" + `
+
+` + "```mermaid" + `
+flowchart LR
+  a --> [broken
+` + "```" + `
+
+![Badge](BASE/badge.svg) ![Photo](BASE/photo.png)
+`
+
+func TestDiagramsAndImages(t *testing.T) {
+	old := publicOnly
+	defer func() { publicOnly = old }()
+	var photo bytes.Buffer
+	if err := png.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 300, 120))); err != nil {
+		t.Fatal(err)
+	}
+	badge := `<svg xmlns="http://www.w3.org/2000/svg" width="90" height="20"><rect width="90" height="20" fill="#2a7"/><text x="8" y="14" fill="#fff" font-size="11">passing</text></svg>`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/badge.svg" {
+			_, _ = w.Write([]byte(badge))
+		} else {
+			_, _ = w.Write(photo.Bytes())
+		}
+	}))
+	defer server.Close()
+	if _, err := fetch(server.URL + "/badge.svg"); err == nil {
+		t.Error("a document reached this machine")
+	}
+	publicOnly = func(string, string, syscall.RawConn) error { return nil }
+
+	d := newDriver(t, "")
+	path := filepath.Join(d.home, "diagrams.md")
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(diagramSample, "BASE", server.URL)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.openFile(path, 0)
+	m := &d.doc(path).md
+	kinds := func(k mdKind) (n int) {
+		for _, it := range m.items {
+			if it.kind == k {
+				n++
+			}
+		}
+		return n
+	}
+	d.wait("the diagrams and the images", func() bool { return kinds(mdDiagram) == 2 && kinds(mdImage) == 2 })
+	if !slices.ContainsFunc(m.items, func(it mdItem) bool { return it.kind == mdText && strings.Contains(it.text, "drawn:") }) || kinds(mdCells) == 0 {
+		t.Error("the broken diagram does not say why")
+	}
+	d.press("shift+cmd+enter")
+	d.settle()
+	d.shot("13-diagrams")
+
+	view := d.area("md:" + d.focused().ID)
+	i := slices.IndexFunc(m.items, func(it mdItem) bool { return it.kind == mdDiagram })
+	at := view.Min.Add(middle(m.items[i].r)).Sub(image.Pt(0, m.y))
+	d.mouseAt(pointer.Press, at, pointer.ButtonPrimary, 0)
+	d.mouseAt(pointer.Release, at, 0, 0)
+	v, ok := d.overlay.(*viewer)
+	if !ok {
+		t.Fatal("the diagram did not open")
+	}
+	d.shot("14-viewer")
+	if d.press("cmd+="); v.zoom <= 1 {
+		t.Errorf("zoom is %v", v.zoom)
+	}
+	d.press("escape")
+	d.openFile(filepath.Join(d.home, "badge.svg"), 0)
+	if d.overlay != nil {
+		t.Error("the viewer did not close")
+	}
+}
+
+func TestNotes(t *testing.T) {
+	d := newDriver(t, "")
+	terminal := d.focused()
+	d.press("cmd+n")
+	notes := d.focused()
+	path := filepath.Join(d.core.Store.NotesDir(), "Notes.md")
+	if notes == terminal || len(notes.Files) != 1 || notes.Files[0].Path != path {
+		t.Fatalf("focused %+v", notes)
+	}
+	d.wait("the note", func() bool { return d.doc(path).loaded })
+	d.typeText("# Idées\n\n- [ ] ship it")
+	d.settle()
+	d.shot("15-notes")
+	d.wait("the note to be saved", func() bool {
+		b, _ := os.ReadFile(path)
+		return strings.HasSuffix(string(b), "- [ ] ship it")
+	})
+	// Files of the project go elsewhere, and the key hides only the notes.
+	if err := os.WriteFile(filepath.Join(d.home, "a.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.openFile(filepath.Join(d.home, "a.go"), 0)
+	if len(notes.Files) != 1 || d.focused() == notes {
+		t.Error("a file opened among the notes")
+	}
+	d.press("cmd+n")
+	d.typeText("!")
+	d.press("cmd+n")
+	if d.focused() == notes || d.core.Tab().Notes != notes.ID {
+		t.Error("the notes did not hide")
+	}
+	d.press("cmd+n")
+	d.typeText("?") // closing at once must not lose it
+	d.press("cmd+w")
+	if d.overlay != nil || d.core.Panes[notes.ID] != nil {
+		t.Error("closing the notes asks something")
+	}
+	if b, _ := os.ReadFile(path); !strings.HasSuffix(string(b), "ship it!?") {
+		t.Errorf("the note is %q", b)
 	}
 }

@@ -303,8 +303,14 @@ func TestTerminalInput(t *testing.T) {
 	p := d.focused()
 	// A dead key: the accent shows while composing, and only the result is sent.
 	d.typeText("echo t")
-	d.step(key.EditEvent{Text: "^"}, key.CompositionEvent{Start: 0, End: 1})
-	d.step(key.EditEvent{Text: "ê"}, key.CompositionEvent{Start: -1, End: -1})
+	// Frames come between its events, and must agree with the input method on what
+	// it wrote, or Gio cancels it.
+	d.step(key.EditEvent{Text: "^"}, key.CompositionEvent{Start: 0, End: 1}, key.SelectionEvent{Start: 1, End: 1})
+	d.step()
+	if st := d.router.EditorState(); st.Selection.Range != (key.Range{Start: 1, End: 1}) || st.Snippet.Text != "^" || st.Snippet.Range != (key.Range{Start: 0, End: 1}) {
+		t.Errorf("the input method is told %+v", st)
+	}
+	d.step(key.EditEvent{Range: key.Range{Start: 0, End: 1}, Text: "ê"}, key.CompositionEvent{Start: -1, End: -1}, key.SelectionEvent{Start: 1, End: 1})
 	d.enter("te $((40+2))")
 	d.wait("the echo", func() bool { return strings.Contains(p.Screen.Tail(5), "\ntête 42") })
 

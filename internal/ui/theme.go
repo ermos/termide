@@ -84,6 +84,9 @@ func (t *theme) color(c vt.Color, def rgba) rgba {
 	return rgba{R: g, G: g, B: g, A: 255}
 }
 
+// surface is the background of code and diagrams in a page.
+func (t *theme) surface() rgba { return mix(t.term, t.hover, 0.42) }
+
 func (t *theme) status(s agent.Status) rgba {
 	switch s {
 	case agent.Working:
