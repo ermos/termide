@@ -123,11 +123,7 @@ func (u *UI) agentCard(a *agent.Agent, x, y, w int) int {
 	bottom := u.card(x, y, w, bg, rgba{}, func(y int) int {
 		ix, iw := x+pad, w-2*pad
 		line := y + u.dp(17)
-		if a.Status == agent.Working {
-			u.spinner(ix+u.dp(4), line, u.t.accent)
-		} else {
-			u.dot(ix+u.dp(4), line, 8, u.t.status(a.Status))
-		}
+		u.agentMark(a, ix+u.dp(4), line)
 		st := statusText(a)
 		sx := x + w - pad - u.width(st, 11.5, sans)
 		u.str(sx, line, st, 11.5, sans, u.t.status(a.Status), 0)

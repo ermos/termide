@@ -180,9 +180,6 @@ func (u *UI) drawWindow(t *core.Tab, id string, target rect, f *core.Float) {
 	if f != nil {
 		border = u.t.hover
 	}
-	if p.Agent != nil && p.Agent.Status == agent.Attention {
-		border, width = u.t.attention, 1.5
-	}
 	if age := u.now.Sub(pv.born); p.Owner != "" && age < glowTime {
 		border, width = alpha(u.t.accent, 1-float32(age)/float32(glowTime)), 2
 		u.after(30 * time.Millisecond)
@@ -277,6 +274,9 @@ func (u *UI) collapse(id string) {
 
 func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core.Float) {
 	id := p.ID
+	if p.Agent != nil && p.Agent.Status == agent.Attention {
+		u.fill(r, mix(u.t.bg, u.t.attention, 0.16))
+	}
 	y := r.Min.Y + r.Dy()/2
 	h := hit{r: r, id: "head:" + id, press: func(_ pointer.Event, clicks int) {
 		u.focusPane(id)
@@ -363,11 +363,7 @@ func (u *UI) stateMark(p *core.Pane, x, y int) int {
 		}
 		return x
 	case p.Agent != nil:
-		if p.Agent.Status == agent.Working {
-			u.spinner(mid, y, u.t.accent)
-		} else {
-			u.dot(mid, y, 8, u.t.status(p.Agent.Status))
-		}
+		u.agentMark(p.Agent, mid, y)
 	case p.Exited || p.Finished:
 		code := p.Code
 		if p.Exited {
@@ -384,6 +380,27 @@ func (u *UI) stateMark(p *core.Pane, x, y int) int {
 		return x
 	}
 	return x + u.dp(15)
+}
+
+const swingTime = 1800 * time.Millisecond
+
+// agentMark draws the status of an agent. The one that needs the user is a bell,
+// which swings for a moment when it starts to call.
+func (u *UI) agentMark(a *agent.Agent, x, y int) {
+	switch a.Status {
+	case agent.Working:
+		u.spinner(x, y, u.t.accent)
+	case agent.Attention:
+		angle := 0.0
+		if t := u.now.Sub(time.UnixMilli(a.Since)); t >= 0 && t < swingTime && !u.Still {
+			s := t.Seconds()
+			angle = 0.6 * math.Exp(-2*s) * math.Sin(15*s)
+			u.after(16 * time.Millisecond)
+		}
+		u.bell(x, y, angle, u.t.attention)
+	default:
+		u.dot(x, y, 8, u.t.status(a.Status))
+	}
 }
 
 // spinner is slow on purpose: redrawing costs power, and it runs for hours.
@@ -665,11 +682,7 @@ func (u *UI) drawTabs(r rect) {
 		}})
 		tx := tr.Min.X + u.dp(12)
 		if busy {
-			if s == agent.Working {
-				u.spinner(tx+u.dp(2), y, u.t.accent)
-			} else {
-				u.dot(tx+u.dp(2), y, 8, u.t.status(s))
-			}
+			u.agentMark(&agent.Agent{Status: s}, tx+u.dp(2), y)
 			tx += u.dp(14)
 		}
 		end := tr.Max.X - u.dp(24)
@@ -762,9 +775,90 @@ func (u *UI) savedTabs() []paletteItem {
 
 /* Shelf and status */
 
+// board shows every agent of every tab, like the bells of a house: always in the
+// same order, so that a place becomes a name. The one that calls says what it
+// wants. It returns where it ends and how many calls did not fit.
+func (u *UI) board(r rect, limit int) (x, hidden int) {
+	x = r.Min.X + u.dp(6)
+	y := r.Min.Y + r.Dy()/2
+	full, first := false, true
+	for i := range u.core.Agents {
+		a := &u.core.Agents[i]
+		p := u.core.Panes[a.Pane]
+		if p == nil {
+			continue
+		}
+		calls := a.Status == agent.Attention
+		name := u.core.AgentName(a)
+		if p.Name != "" {
+			name = p.Name
+		}
+		ask, keys := "", ""
+		if calls {
+			if ask = a.Waiting; len(a.Pending) > 0 {
+				ask = a.Pending[0].Summary
+			}
+			if first {
+				keys, first = "⌘J", false
+			}
+		}
+		pad, mark := u.dp(9), u.dp(15)
+		nameW := min(u.width(name, 12, sansBold), u.dp(130))
+		w := 2*pad + mark + nameW
+		askW := 0
+		if ask != "" {
+			askW = min(u.width(ask, 12, sans), u.dp(280))
+			w += askW + u.dp(8)
+		}
+		if keys != "" {
+			w += u.width(keys, 11.5, sans) + u.dp(10)
+		}
+		if full = full || x+w > limit; full {
+			if calls {
+				hidden++
+			}
+			continue
+		}
+		id := "bell:" + a.Pane
+		c := image.Rect(x, r.Min.Y+u.dp(5), x+w, r.Max.Y-u.dp(4))
+		color := u.t.dim
+		if f := u.core.FocusedPane(); f == p {
+			color = u.t.text
+		}
+		if calls {
+			color = u.t.text
+			u.round(c, 6, mix(u.t.bg, u.t.attention, 0.2))
+		}
+		if u.hovered(id) {
+			color = u.t.text
+			if !calls {
+				u.round(c, 6, u.t.raised)
+			}
+			if t := u.core.Tab(); t != nil && !slices.Contains(shown(t), p.ID) {
+				defer u.chipPreview(p, c)
+			}
+		}
+		u.agentMark(a, x+pad+u.dp(4), y)
+		tx := u.str(x+pad+mark, y, name, 12, sansBold, color, nameW+1)
+		if ask != "" {
+			tx = u.str(tx+u.dp(8), y, ask, 12, sans, u.t.text, askW+1)
+		}
+		u.str(tx+u.dp(10), y, keys, 11.5, sans, u.t.attention, 0)
+		u.hit(hit{
+			r: c, id: id, tip: a.Task, cursor: pointer.CursorPointer,
+			press: func(pointer.Event, int) { u.focusPane(p.ID) },
+			menu: func(pointer.Event) {
+				u.menu([]menuItem{{"Show", func() { u.focusPane(p.ID) }}, {"Close", func() { u.closePane(p) }}})
+			},
+		})
+		x = c.Max.X + u.dp(4)
+	}
+	return x, hidden
+}
+
 func (u *UI) drawStatus(r rect) {
 	t := u.core.Tab()
-	y := r.Min.Y + r.Dy()/2 - u.dp(1)
+	y := r.Min.Y + r.Dy()/2
 	right := r.Max.X - u.dp(12)
 	text := func(s string, c rgba) {
 		right -= u.width(s, 11.5, sans)
@@ -779,14 +873,9 @@ func (u *UI) drawStatus(r rect) {
 	if u.broadcast {
 		text("Typing in every terminal", u.t.attention)
 	}
-	waiting := 0
-	for _, a := range u.core.Agents {
-		if a.Status == agent.Attention {
-			waiting++
-		}
-	}
+	x, waiting := u.board(r, right-u.dp(150))
 	if waiting > 0 {
-		s := count(waiting, "agent") + " waiting  ⌘J"
+		s := itoa(waiting) + " more waiting  ⌘J"
 		w := u.width(s, 11.5, sansBold)
 		right -= w
 		u.str(right, y, s, 11.5, sansBold, u.t.attention, 0)
@@ -796,11 +885,10 @@ func (u *UI) drawStatus(r rect) {
 	if t == nil {
 		return
 	}
-	x := r.Min.X + u.dp(6)
 	chip := func(p *core.Pane, name string) {
 		id := "chip:" + p.ID
 		w := min(u.width(name, 11.5, sans)+u.dp(18), u.dp(190))
-		c := image.Rect(x, r.Min.Y+u.dp(2), x+w+u.dp(15), r.Max.Y-u.dp(4))
+		c := image.Rect(x, r.Min.Y+u.dp(5), x+w+u.dp(15), r.Max.Y-u.dp(4))
 		if c.Max.X > right {
 			return
 		}
@@ -818,7 +906,9 @@ func (u *UI) drawStatus(r rect) {
 		x = c.Max.X + u.dp(5)
 	}
 	for _, id := range t.Shelf {
-		chip(u.core.Panes[id], u.core.Label(u.core.Panes[id]))
+		if p := u.core.Panes[id]; p.Agent == nil { // the others are on the board
+			chip(p, u.core.Label(p))
+		}
 	}
 	if p := u.core.Panes[t.Scratch]; p != nil && !slices.Contains(shown(t), p.ID) {
 		chip(p, "scratch  ⌘E")

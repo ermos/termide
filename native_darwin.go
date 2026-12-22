@@ -7,6 +7,7 @@ package main
 
 void setupWindow(CFTypeRef view);
 void showButtons(void);
+int reduceMotion(void);
 void setOverTitleBar(int over);
 void setBadge(int count);
 void bounceDock(void);
@@ -53,6 +54,8 @@ func setupWindow(e app.ViewEvent) {
 }
 
 func showButtons() { C.showButtons() }
+
+func reduceMotion() bool { return C.reduceMotion() != 0 }
 
 func setOverTitleBar(over bool) {
 	on := C.int(0)

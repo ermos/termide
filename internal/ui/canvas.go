@@ -93,6 +93,25 @@ func (u *UI) dot(x, y int, size float32, c rgba) {
 	paint.FillShape(u.ops, c, clip.Ellipse(image.Rect(x-d/2, y-d/2, x-d/2+d, y-d/2+d)).Op(u.ops))
 }
 
+// bell draws a hand bell, turned around the point it hangs from.
+func (u *UI) bell(x, y int, angle float64, c rgba) {
+	s := u.scale * 1.15
+	top := f32.Pt(float32(x), float32(y)-4.5*s)
+	at := func(dx, dy float32) f32.Point { return top.Add(f32.Pt(dx*s, dy*s)) }
+	defer op.Affine(f32.AffineId().Rotate(top, float32(angle))).Push(u.ops).Pop()
+	var p clip.Path
+	p.Begin(u.ops)
+	p.MoveTo(at(-4, 7))
+	p.CubeTo(at(-2.6, 5.6), at(-3.4, 0.4), at(0, 0.4))
+	p.CubeTo(at(3.4, 0.4), at(2.6, 5.6), at(4, 7))
+	p.Close()
+	paint.FillShape(u.ops, c, clip.Outline{Path: p.End()}.Op())
+	k := at(0, 8.1)
+	d := u.dp(2.6)
+	low := image.Pt(int(k.X)-d/2, int(k.Y)-d/2)
+	paint.FillShape(u.ops, c, clip.Ellipse(rect{Min: low, Max: low.Add(image.Pt(d, d))}).Op(u.ops))
+}
+
 /* Text */
 
 func (u *UI) width(s string, size float32, f face) int {

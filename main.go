@@ -98,6 +98,7 @@ func run(c *core.Core) error {
 	if err != nil {
 		return err
 	}
+	screen.Still = reduceMotion()
 	c.Attention = setAttention
 	c.Alert = func(title, body string) { alert(c, title, body) }
 	if err := c.Start(); err != nil {

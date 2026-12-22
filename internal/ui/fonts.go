@@ -44,6 +44,7 @@ const (
 // others, since programs rely on symbols and emoji that no monospace font has.
 type fonts struct {
 	faces   [6]*font.Face
+	ui      *font.Face // for what the faces of the interface lack, such as ⌘
 	symbols []*font.Face
 	emoji   func() *font.Face // loaded when first needed
 	shaper  shaping.HarfbuzzShaper
@@ -105,6 +106,16 @@ func newFonts(family string) (*fonts, error) {
 	opsz := font.Variation{Tag: ot.MustNewTag("opsz"), Value: 17}
 	f.faces[sans].SetVariations([]font.Variation{opsz, {Tag: ot.MustNewTag("wght"), Value: 440}})
 	f.faces[sansBold].SetVariations([]font.Variation{opsz, {Tag: ot.MustNewTag("wght"), Value: 580}})
+	if next, err := loadFaces(systemFonts + "Avenir Next.ttc"); err == nil {
+		f.ui = f.faces[sans]
+		for _, face := range next {
+			if a := face.Describe().Aspect; a.Style == font.StyleNormal && a.Weight == font.WeightMedium {
+				f.faces[sans] = face
+			} else if a.Style == font.StyleNormal && a.Weight == font.WeightSemibold {
+				f.faces[sansBold] = face
+			}
+		}
+	}
 	for _, name := range []string{"Apple Symbols.ttf", "Supplemental/STIXTwoMath.otf", "ZapfDingbats.ttf"} {
 		if list, err := loadFaces(systemFonts + name); err == nil {
 			f.symbols = append(f.symbols, list[0])
@@ -187,6 +198,9 @@ func (f *fonts) pick(want face, r rune, wide bool) *font.Face {
 	}
 	if has(main, r) {
 		return main
+	}
+	if want >= sans && has(f.ui, r) {
+		return f.ui
 	}
 	if fc, ok := f.found[r]; ok {
 		return fc

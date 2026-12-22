@@ -19,6 +19,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
+	"github.com/ermos/termide/internal/agent"
 	"github.com/ermos/termide/internal/core"
 )
 
@@ -272,6 +273,18 @@ func TestWindows(t *testing.T) {
 	d.click("chip:" + first.ID)
 	if d.focused() != first || len(tab.Floats) != 1 {
 		t.Error("the chip did not bring the window back")
+	}
+}
+
+// An agent that calls from another tab is one click away.
+func TestBoard(t *testing.T) {
+	d := newDriver(t, "")
+	p := d.focused()
+	d.press("cmd+t")
+	d.core.Agents = []agent.Agent{{Pane: p.ID, Status: agent.Attention, Pending: []agent.Permission{{ID: "1", Summary: "Run the tests"}}}}
+	d.click("bell:" + p.ID)
+	if d.focused() != p {
+		t.Error("the bell did not lead to its agent")
 	}
 }
 
