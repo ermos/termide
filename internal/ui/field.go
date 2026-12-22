@@ -159,7 +159,7 @@ func (u *UI) drawField(f *field, r rect, size float32) {
 func (u *UI) box(f *field, r rect, size float32) {
 	c := u.t.border
 	if u.input == f || u.overlay != nil && u.overlay.field() == f {
-		c = u.t.accent
+		c = u.t.dim
 	}
 	u.round(r, 7, u.t.term)
 	u.outline(r, 7, 1, c)

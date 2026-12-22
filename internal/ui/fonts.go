@@ -104,7 +104,7 @@ func newFonts(family string) (*fonts, error) {
 	// Small text needs the wider cut of the system font.
 	opsz := font.Variation{Tag: ot.MustNewTag("opsz"), Value: 17}
 	f.faces[sans].SetVariations([]font.Variation{opsz, {Tag: ot.MustNewTag("wght"), Value: 440}})
-	f.faces[sansBold].SetVariations([]font.Variation{opsz, {Tag: ot.MustNewTag("wght"), Value: 620}})
+	f.faces[sansBold].SetVariations([]font.Variation{opsz, {Tag: ot.MustNewTag("wght"), Value: 580}})
 	for _, name := range []string{"Apple Symbols.ttf", "Supplemental/STIXTwoMath.otf", "ZapfDingbats.ttf"} {
 		if list, err := loadFaces(systemFonts + name); err == nil {
 			f.symbols = append(f.symbols, list[0])

@@ -190,9 +190,11 @@ func (u *UI) drawEditor(p *core.Pane, pv *paneView, r rect, focused bool) {
 		return
 	}
 	p.Active = min(max(p.Active, 0), len(p.Files)-1)
-	bar := image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+u.dp(28))
-	u.drawFileTabs(p, bar)
-	r.Min.Y = bar.Max.Y
+	if len(p.Files) > 1 { // the title is enough for a single one
+		bar := image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+u.dp(28))
+		u.drawFileTabs(p, bar)
+		r.Min.Y = bar.Max.Y
+	}
 	if n := len(u.comments); n > 0 {
 		r.Max.Y -= u.commentsBar(image.Rect(r.Min.X, r.Max.Y-u.dp(36), r.Max.X, r.Max.Y), n)
 	}
@@ -205,7 +207,6 @@ func (u *UI) drawEditor(p *core.Pane, pv *paneView, r rect, focused bool) {
 }
 
 func (u *UI) drawFileTabs(p *core.Pane, r rect) {
-	u.fill(r, u.t.panel)
 	x, y := r.Min.X+u.dp(4), r.Min.Y+r.Dy()/2
 	for i, f := range slices.Clone(p.Files) {
 		name := filepath.Base(f.Path)
@@ -249,7 +250,7 @@ func (u *UI) drawDoc(p *core.Pane, d *doc, r rect, focused bool) {
 	}
 	if d.conflict {
 		bar := image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+u.dp(36))
-		u.fill(bar, mix(u.t.panel, u.t.attention, 0.14))
+		u.fill(bar, mix(u.t.term, u.t.attention, 0.14))
 		y, right := bar.Min.Y+bar.Dy()/2, bar.Max.X-u.dp(8)
 		right -= u.buttonWidth("Overwrite it")
 		u.button("overwrite", right, y, "Overwrite it", false, func() {
@@ -768,7 +769,7 @@ func (u *UI) comment(p *core.Pane) {
 }
 
 func (u *UI) commentsBar(r rect, n int) int {
-	u.fill(r, mix(u.t.panel, u.t.accent, 0.12))
+	u.fill(r, u.t.panel)
 	y, right := r.Min.Y+r.Dy()/2, r.Max.X-u.dp(8)
 	label := "Send to the agent  ⌘↩"
 	right -= u.buttonWidth(label)
