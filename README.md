@@ -54,6 +54,24 @@ Point at something in a terminal with ⌘ held, and click it if it is underlined
 | `a1ca4c7` | The commit, with its message and its changes |
 | `#12`, `owner/repo#12`, `!12` on GitLab | The issue or pull request, on the site of the `origin` remote |
 
+## Markdown
+
+A Markdown file opens as a readable page: headings, tables, tasks, notes, colored
+code and local images. ⌘ click its name in a terminal, or run `termide open plan.md`.
+It follows the file, so you can read a plan while an agent writes it.
+
+| Keys | Action |
+| --- | --- |
+| ⇧⌘V | Preview, source and preview side by side, source. The title of the window has them too |
+| ⌘B, ⌘I, ⌘K | Bold, italic, link, while writing |
+| ↩, ⇥ | Continue a list or a quote, move an item under the previous one |
+
+Side by side, both scroll together. Double click the preview to edit that place, and
+click a task to tick it, which saves the file unless it has other changes. Pasting an
+address over selected text makes a link. "New Markdown file" is in the command palette.
+
+Images from the web are shown as links, so that opening a file calls no server.
+
 ## Saved tabs
 
 | Keys | Action |

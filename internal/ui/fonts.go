@@ -32,6 +32,8 @@ const (
 	monoBoldItalic
 	sans
 	sansBold
+	sansItalic
+	sansBoldItalic
 )
 
 const (
@@ -43,7 +45,7 @@ const (
 // fonts draws text. Characters missing from the chosen font are looked up in
 // others, since programs rely on symbols and emoji that no monospace font has.
 type fonts struct {
-	faces   [6]*font.Face
+	faces   [8]*font.Face
 	ui      *font.Face // for what the faces of the interface lack, such as ⌘
 	symbols []*font.Face
 	emoji   func() *font.Face // loaded when first needed
@@ -109,11 +111,22 @@ func newFonts(family string) (*fonts, error) {
 	if next, err := loadFaces(systemFonts + "Avenir Next.ttc"); err == nil {
 		f.ui = f.faces[sans]
 		for _, face := range next {
-			if a := face.Describe().Aspect; a.Style == font.StyleNormal && a.Weight == font.WeightMedium {
-				f.faces[sans] = face
-			} else if a.Style == font.StyleNormal && a.Weight == font.WeightSemibold {
-				f.faces[sansBold] = face
+			k := sans
+			switch a := face.Describe().Aspect; a.Weight {
+			case font.WeightSemibold:
+				k = sansBold
+				fallthrough
+			case font.WeightMedium:
+				if a.Style == font.StyleItalic {
+					k += sansItalic - sans
+				}
+				f.faces[k] = face
 			}
+		}
+	}
+	for k := range sansItalic {
+		if k >= sans && f.faces[k+sansItalic-sans] == nil {
+			f.faces[k+sansItalic-sans] = f.faces[k]
 		}
 	}
 	for _, name := range []string{"Apple Symbols.ttf", "Supplemental/STIXTwoMath.otf", "ZapfDingbats.ttf"} {

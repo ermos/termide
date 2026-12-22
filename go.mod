@@ -11,6 +11,7 @@ require (
 	github.com/go-text/typesetting v0.3.5
 	github.com/mattn/go-runewidth v0.0.34
 	github.com/modelcontextprotocol/go-sdk v1.9.1
+	github.com/yuin/goldmark v1.7.17
 	golang.org/x/image v0.49.0
 	golang.org/x/sys v0.51.0
 )
