@@ -39,11 +39,20 @@ type Request struct {
 	Keys    []string `json:"keys,omitempty"`
 	Lines   int      `json:"lines,omitempty"`
 	Timeout int      `json:"timeout,omitempty"`
+	Old     string   `json:"old,omitempty"` // text that Text replaces in a note
 }
 
 type Response struct {
 	Error   string   `json:"error,omitempty"`
 	Windows []Window `json:"windows,omitempty"`
+	Notes   []Note   `json:"notes,omitempty"`
+}
+
+// Note is a note of the user.
+type Note struct {
+	Name     string `json:"name"`
+	Modified string `json:"modified,omitempty"`
+	Text     string `json:"text,omitempty"`
 }
 
 // Window describes a terminal window to an agent.

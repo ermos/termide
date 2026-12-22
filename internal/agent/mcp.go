@@ -13,7 +13,9 @@ Prefer "run" over your built-in shell for anything the user would want to watch 
 - "run" returns immediately with a window id unless you pass wait_seconds. For a server, run it, then "wait" for the text that says it is ready.
 - Reuse a finished window by passing its id to "run" instead of opening a new one.
 - Windows show the user what you do, so give them short, clear titles.
-- Close windows that are no longer useful, and leave servers the user needs running.`
+- Close windows that are no longer useful, and leave servers the user needs running.
+
+The user keeps Markdown notes in Termide, shared by every project. Use "list_notes", "read_note" and "write_note" when they mention their notes or a list they keep there. Write only what they ask for, and tick a task by replacing its "- [ ]" with "- [x]".`
 
 type runInput struct {
 	Command string `json:"command" jsonschema:"shell command, run in the user's interactive shell"`
@@ -57,8 +59,18 @@ type openInput struct {
 	Line int    `json:"line,omitempty"`
 }
 
+type noteInput struct {
+	Note string `json:"note,omitempty" jsonschema:"name of the note, Notes.md by default"`
+}
+
+type writeNoteInput struct {
+	Note string `json:"note,omitempty" jsonschema:"name of the note, Notes.md by default, created if needed"`
+	Text string `json:"text" jsonschema:"Markdown added on a new line at the end, or put in place of old_text"`
+	Old  string `json:"old_text,omitempty" jsonschema:"exact text to replace, which must be there once"`
+}
+
 // ReadOnlyTools never change anything, so agents may use them without asking.
-var ReadOnlyTools = []string{"list", "read", "wait"}
+var ReadOnlyTools = []string{"list", "read", "wait", "list_notes", "read_note"}
 
 // ServeMCP runs the MCP server of a terminal on stdin and stdout.
 func ServeMCP(ctx context.Context) error {
@@ -93,6 +105,13 @@ func newMCP() *mcp.Server {
 	})
 	tool(s, "open_file", "Show a file to the user in the editor, at a line.", nil, func(in openInput) Request {
 		return Request{Kind: "open", Path: in.Path, Line: in.Line}
+	})
+	tool(s, "list_notes", "List the notes of the user, the last one changed first.", read, func(struct{}) Request { return Request{Kind: "notes"} })
+	tool(s, "read_note", "Read a note of the user.", read, func(in noteInput) Request {
+		return Request{Kind: "read_note", Path: in.Note}
+	})
+	tool(s, "write_note", "Add text at the end of a note of the user, or replace a part of it. The rest is kept.", nil, func(in writeNoteInput) Request {
+		return Request{Kind: "write_note", Path: in.Note, Text: in.Text, Old: in.Old}
 	})
 	return s
 }

@@ -304,13 +304,35 @@ func TestNotes(t *testing.T) {
 	if d.focused() == notes || d.core.Tab().Notes != notes.ID {
 		t.Error("the notes did not hide")
 	}
+	// An agent sees what was just typed, and its text shows at once.
 	d.press("cmd+n")
+	d.typeText(" soon")
+	if err := d.core.OnNote(path); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.HasSuffix(string(b), "ship it! soon") {
+		t.Errorf("the agent reads %q", b)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(b), "[ ] ship it! soon", "[x] ship `it` **now** and then", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.core.OnNote(path); err != nil || d.doc(path).modified() {
+		t.Error("the text of the agent does not show", err)
+	}
+	m := &d.doc(path).md
+	d.wait("the done task to be struck", func() bool {
+		return slices.ContainsFunc(m.items, func(it mdItem) bool { return it.strike && strings.Contains(it.text, "then") })
+	})
+	d.settle()
+	d.shot("17-done")
+	d.doc(path).buf.MoveTo(edit.Pos{Line: 99, Col: 99}, false)
 	d.typeText("?") // closing at once must not lose it
 	d.press("cmd+w")
 	if d.overlay != nil || d.core.Panes[notes.ID] != nil {
 		t.Error("closing the notes asks something")
 	}
-	if b, _ := os.ReadFile(path); !strings.HasSuffix(string(b), "ship it!?") {
+	if b, _ := os.ReadFile(path); !strings.HasSuffix(string(b), "and then?") {
 		t.Errorf("the note is %q", b)
 	}
 }

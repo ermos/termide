@@ -171,6 +171,7 @@ type Core struct {
 	Clipboard  func([]byte)
 	OnActivity func() // files may have changed
 	OnOpen     func(path string, line int)
+	OnNote     func(path string) error // before and after an agent uses a note
 
 	Focused   bool
 	LastAgent string
