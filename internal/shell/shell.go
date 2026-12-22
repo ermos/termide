@@ -23,6 +23,8 @@ var hookEvents = []string{
 	"Stop", "StopFailure", "Interrupt", "SubagentStart", "SubagentStop",
 }
 
+const opencodeEnv = "OPENCODE_CONFIG_CONTENT"
+
 // permissionTimeout keeps a request answerable from Termide for a whole day.
 const permissionTimeout = 24 * 60 * 60
 
@@ -59,12 +61,31 @@ func Install(dir, bin string) (*Integration, error) {
 	if err := os.WriteFile(in.settings(), claudeSettings(bin), 0o644); err != nil {
 		return nil, err
 	}
+	if err := os.WriteFile(in.rules(), []byte(agent.Rules+"\n"), 0o644); err != nil {
+		return nil, err
+	}
 	return in, os.WriteFile(in.mcp(), mcpConfig(bin), 0o644)
 }
 
 func (in *Integration) settings() string { return filepath.Join(in.dir, "claude-settings.json") }
 
 func (in *Integration) mcp() string { return filepath.Join(in.dir, "claude-mcp.json") }
+
+func (in *Integration) rules() string { return filepath.Join(in.dir, "agents.md") }
+
+// opencodeConfig is merged by opencode with the user's own. Its permissions cannot
+// tell that running a window is like using its shell, so it asks.
+func (in *Integration) opencodeConfig(env map[string]string) string {
+	out, _ := json.Marshal(map[string]any{
+		"instructions": []string{in.rules()},
+		"mcp": map[string]any{"termide": map[string]any{
+			"type": "local", "command": []string{in.bin, "mcp"}, "enabled": true,
+			"environment": map[string]string{agent.EnvPane: env[agent.EnvPane], agent.EnvSocket: env[agent.EnvSocket]},
+		}},
+		"permission": map[string]string{"termide_run": "ask", "termide_send": "ask", "termide_write_note": "ask"},
+	})
+	return string(out)
+}
 
 func mcpConfig(bin string) []byte {
 	out, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{"termide": map[string]any{
@@ -109,6 +130,7 @@ func (in *Integration) Command(sh string, base []string, extra map[string]string
 		"TERMIDE_SHIMS":           filepath.Join(in.dir, "bin"),
 		"TERMIDE_CLAUDE_SETTINGS": in.settings(),
 		"TERMIDE_CLAUDE_MCP":      in.mcp(),
+		"TERMIDE_AGENT_RULES":     agent.Rules,
 	}
 	for k, v := range extra {
 		vars[k] = v
@@ -117,6 +139,10 @@ func (in *Integration) Command(sh string, base []string, extra map[string]string
 	for _, kv := range base {
 		k, v, _ := strings.Cut(kv, "=")
 		old[k] = v
+	}
+	// Unless the user has one, or Termide itself was started from Termide.
+	if own := old[opencodeEnv]; own == "" || old["TERMIDE_BIN"] != "" {
+		vars[opencodeEnv] = in.opencodeConfig(extra)
 	}
 	if old["LANG"] == "" && old["LC_ALL"] == "" {
 		vars["LANG"] = "en_US.UTF-8"

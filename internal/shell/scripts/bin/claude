@@ -19,10 +19,12 @@ case "$1" in
   mcp|plugin|plugins|update|upgrade|install|doctor|auth|agents|setup-token|ultrareview|config|auto-mode|attach|logs|stop|rm|project|gateway)
     exec "$real" "$@" ;;
 esac
+rules=$TERMIDE_AGENT_RULES
 for arg in "$@"; do
   case "$arg" in
+    --append-system-prompt*|--system-prompt*) rules= ;; # the user's own win
     --settings|--settings=*|--version|-v|--help|-h) exec "$real" "$@" ;;
   esac
 done
 # --mcp-config takes several values, so it needs an option after it.
-exec "$real" --mcp-config "$TERMIDE_CLAUDE_MCP" --settings "$TERMIDE_CLAUDE_SETTINGS" "$@"
+exec "$real" ${rules:+--append-system-prompt "$rules"} --mcp-config "$TERMIDE_CLAUDE_MCP" --settings "$TERMIDE_CLAUDE_SETTINGS" "$@"

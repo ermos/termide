@@ -277,12 +277,83 @@ func TestWindows(t *testing.T) {
 		t.Error("focus did not move left")
 	}
 	d.press("cmd+m")
-	if len(tab.Shelf) != 1 {
-		t.Error("the window is not in the shelf")
+	if !tab.OnWall(first.ID) || d.focused() == first {
+		t.Error("the window is not in the wall")
 	}
-	d.click("chip:" + first.ID)
-	if d.focused() != first || len(tab.Floats) != 1 {
-		t.Error("the chip did not bring the window back")
+	d.press("cmd+u")
+	if d.focused() != first || tab.Wall != nil {
+		t.Error("the window did not leave the wall")
+	}
+}
+
+func TestWall(t *testing.T) {
+	d := newDriver(t, "")
+	user := d.focused()
+	tab := d.core.Tab()
+	for _, cmd := range []string{"seq 1 200; echo done", "while :; do echo tick; sleep 1; done", "echo broken; false", "cat -v"} {
+		d.press("shift+cmd+g")
+		d.focused().Name = strings.Fields(cmd)[0]
+		d.enter(cmd)
+	}
+	last := d.focused()
+	d.wait("the last program", func() bool { return last.Screen.LastCommand().Running })
+	if len(tab.Wall.Cams) != 4 || len(tab.Root.Panes()) != 2 || tab.Wall.Big != last.ID {
+		t.Fatalf("wall %+v", tab.Wall)
+	}
+	// Escape belongs to the program that has the keyboard.
+	d.press("escape")
+	if tab.Wall.Big == "" {
+		t.Error("Escape did not go to the program")
+	}
+	d.press("shift+escape")
+	if tab.Wall.Big != "" || d.focused().Kind != core.WallKind {
+		t.Error("the wall did not come back")
+	}
+	d.settle()
+	d.shot("18-wall")
+
+	cols := last.Screen.View(0, nil).Cols
+	d.click("cam:" + last.ID)
+	d.settle()
+	d.shot("19-enlarged")
+	if tab.Wall.Big != last.ID || d.focused().Kind != core.WallKind || last.Screen.View(0, nil).Cols != cols {
+		t.Errorf("wall %+v, focus on %+v", tab.Wall, d.focused())
+	}
+	d.press("escape")
+	if tab.Wall.Big != "" {
+		t.Error("Escape did not put the window back")
+	}
+	d.click("cam:" + last.ID)
+	d.typeText("hello") // goes to the window that is looked at
+	d.press("enter")
+	d.wait("the text", func() bool { return strings.HasSuffix(last.Screen.Tail(3), "\n^[hello") })
+	if d.focused() != last {
+		t.Error("typing did not take the keyboard")
+	}
+	d.click("term:" + user.ID)
+	if d.focused() != user || tab.Wall.Big != last.ID {
+		t.Error("leaving the wall must not change it")
+	}
+	d.press("shift+cmd+enter")
+	d.press("cmd+n")
+	d.settle()
+	if !tab.Root.Contains(tab.Notes) || len(tab.Floats) != 0 {
+		t.Error("the notes are not on the side")
+	}
+	d.shot("20-notes")
+	d.press("cmd+n")
+	if tab.Root.Contains(tab.Notes) || d.focused() != user {
+		t.Error("the notes did not hide")
+	}
+	d.settle()
+	d.click("wall-back")
+	d.press("cmd+w")
+	if d.overlay == nil || tab.Wall == nil {
+		t.Error("closed running programs without asking")
+	}
+	d.press("enter")
+	if tab.Wall != nil || len(tab.Root.Panes()) != 1 {
+		t.Errorf("wall %+v", tab.Wall)
 	}
 }
 

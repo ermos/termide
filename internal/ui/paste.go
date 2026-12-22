@@ -33,12 +33,15 @@ func exists(path string) bool {
 // pasteImages keeps the copied images in the folder of Termide and writes where
 // they are. It returns false if there is only text to paste.
 func (u *UI) pasteImages() bool {
-	p := u.core.FocusedPane()
-	if u.overlay != nil || u.input != nil || p == nil {
+	if u.overlay != nil || u.input != nil {
+		return false
+	}
+	p := u.typist()
+	if p == nil {
 		return false
 	}
 	d := u.activeDoc(p)
-	if d == nil && (p.Kind == core.Editor || p.Session == nil) {
+	if d == nil && (p.Kind != core.Terminal || p.Session == nil) {
 		return false
 	}
 	md := d != nil && isMarkdown(d.path)

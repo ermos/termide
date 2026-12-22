@@ -15,15 +15,16 @@ make test lint
 
 ## Windows
 
-A tab holds tiles, floating windows and a shelf.
+A tab holds tiles, floating windows and a wall.
 
 | Keys | Action |
 | --- | --- |
 | ⌘E | Scratch terminal: appears over your work, disappears with the same key, keeps its state |
-| ⌘N | Notes: they pop up over your work and hide with the same key |
+| ⌘N | Notes: they open on the right and hide with the same key |
 | ⌘R | Run one command in a temporary window, closed with Enter when it is done |
 | ⌘G | Turn a tile into a floating window and back |
-| ⌘M, ⌘U | Send a window to the shelf, bring the last one back. It keeps running, point at its chip to see it |
+| ⇧⌘G | New terminal in the wall |
+| ⌘M, ⌘U | Put a terminal in the wall, take it out |
 | ⇧⌘↩ | Maximize |
 | ⌥⌘M | Collapse a tile, or double click its title. Its room goes to the others, and a band stays with its name and its last line of output. Click it to open it again |
 | ⌥⇧⌘M | Expand every tile |
@@ -33,6 +34,16 @@ A tab holds tiles, floating windows and a shelf.
 
 Double click the empty part of the top bar to zoom the application, and drag it to
 move it. Drag a floating window by its header and resize it by its edges.
+
+## Wall
+
+A wall is a tile that shows many terminals live, like the screens of a control room.
+Click one to enlarge it, and press Escape to put it back. Type to use it: Escape then
+belongs to its program, and ⇧Escape puts it back. From the grid, the arrows and Enter do
+the same. A failed command has a red frame.
+
+Agents open their windows there, next to them. Finished ones stay in sight. From nine
+windows on, those of agents that succeeded make room for new ones.
 
 ## Ports
 
@@ -89,7 +100,7 @@ opens as an image. Removing the link leaves the image in the folder.
 
 ## Notes
 
-⌘N opens your notes from any tab, ready to type, with their preview. They are Markdown
+⌘N opens your notes on the right of any tab, ready to type, with their preview. They are Markdown
 files in `~/.termide/notes`, saved as you type. "New note" and "Open a note" are in the
 command palette.
 
@@ -144,7 +155,10 @@ answered in the terminal.
 
 ## MCP server
 
-`termide mcp` is added to every Claude session started in Termide.
+`termide mcp` is added to every Claude Code and opencode session started in Termide,
+with the instruction to run programs in windows rather than in a hidden shell. Your own
+`--append-system-prompt` or `OPENCODE_CONFIG_CONTENT` replaces it. opencode asks before
+it runs something this way.
 
 | Tool | Use |
 | --- | --- |
@@ -152,7 +166,7 @@ answered in the terminal.
 | `wait` | Wait for a text in the output or for the end, with the exit code |
 | `read`, `list` | Read a window, list them |
 | `send` | Type text or keys such as Ctrl+C |
-| `move`, `close` | Tile, float, shelve or close a window |
+| `move`, `close` | Move a window to the wall, a tile, a floating window or a tab, close it |
 | `open_file` | Show a file and line in the editor |
 | `list_notes`, `read_note` | List your notes, read one |
 | `write_note` | Add to a note or replace a part of it |

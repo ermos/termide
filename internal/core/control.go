@@ -115,8 +115,8 @@ func (c *Core) describe(p, caller *Pane, lines int) agent.Window {
 		w.State, w.ExitCode = "finished", &cmd.Code
 	}
 	if t := c.TabOf(p.ID); t != nil {
-		if slices.Contains(t.Shelf, p.ID) {
-			w.Place = "shelf"
+		if t.OnWall(p.ID) {
+			w.Place = "wall"
 		} else if t.float(p.ID) != nil {
 			w.Place = "float"
 		}
@@ -162,7 +162,7 @@ func (c *Core) controlOpen(caller *Pane, r agent.Request) (agent.Response, error
 func (c *Core) reveal(t *Tab, fn func()) {
 	active, focus := c.Tab(), t.Focus
 	fn()
-	if t.Root.Contains(focus) || t.float(focus) != nil {
+	if t.Root.Contains(t.Spot(focus)) || t.float(focus) != nil {
 		t.Focus = focus
 	}
 	c.Active = max(0, slices.Index(c.Tabs, active))
@@ -185,9 +185,6 @@ func (c *Core) controlRun(caller *Pane, r agent.Request) (agent.Response, error)
 		}
 		p.Command, p.Finished, p.kept = strings.TrimSpace(r.Command), false, false
 		p.Session.Write(term.CommandLine(r.Command))
-		if t := c.TabOf(p.ID); slices.Contains(t.Shelf, p.ID) && r.Place != string(Shelf) {
-			c.reveal(t, func() { _ = c.move(p, caller, Side) })
-		}
 	} else {
 		cwd := r.CWD
 		if cwd == "" {
@@ -204,7 +201,7 @@ func (c *Core) controlRun(caller *Pane, r agent.Request) (agent.Response, error)
 		p.Owner = caller.ID
 		place := Place(r.Place)
 		if place == "" {
-			place = Side
+			place = OnWall
 		}
 		if err := c.move(p, caller, place); err != nil {
 			c.Close(p.ID)
@@ -236,6 +233,15 @@ func (c *Core) move(p, caller *Pane, place Place) error {
 		}
 	}
 	switch place {
+	case OnWall, "shelf": // which hid windows from the user
+		if home.OnWall(p.ID) {
+			return nil
+		}
+		c.reveal(home, func() {
+			take()
+			c.makeRoom(home)
+			c.toWall(home, p.ID, caller.ID)
+		})
 	case Side:
 		c.reveal(home, func() { take(); c.attach(home, caller.ID, p.ID) })
 	case Floating:
@@ -243,8 +249,6 @@ func (c *Core) move(p, caller *Pane, place Place) error {
 			take()
 			home.Floats = append(home.Floats, &Float{p.ID, home.cascade(Rect{0.42, 0.08, 0.54, 0.5})})
 		})
-	case Shelf:
-		c.reveal(home, func() { take(); home.Shelf = append(home.Shelf, p.ID) })
 	case NewTab:
 		c.reveal(home, func() {
 			take()
@@ -252,7 +256,7 @@ func (c *Core) move(p, caller *Pane, place Place) error {
 			c.Tabs = slices.Insert(c.Tabs, at, &Tab{ID: newID(), Root: leaf(p.ID), Focus: p.ID})
 		})
 	default:
-		return fmt.Errorf("unknown place %q, use side, float, shelf or tab", place)
+		return fmt.Errorf("unknown place %q, use wall, side, float or tab", place)
 	}
 	return nil
 }
@@ -267,7 +271,7 @@ func (c *Core) attach(t *Tab, agentPane, pane string) {
 		}
 	}
 	if len(side) >= maxSide {
-		// Make room by shelving the oldest one, a finished one if possible.
+		// Make room by moving the oldest one to the wall, a finished one if possible.
 		old := side[0]
 		for _, id := range side {
 			if c.Panes[id].Finished {
@@ -275,8 +279,7 @@ func (c *Core) attach(t *Tab, agentPane, pane string) {
 				break
 			}
 		}
-		c.detach(t, old)
-		t.Shelf = append(t.Shelf, old)
+		c.toWall(t, old, "")
 		side = slices.DeleteFunc(side, func(id string) bool { return id == old })
 	}
 	if len(side) > 0 {

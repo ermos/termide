@@ -27,9 +27,6 @@ const (
 	pollInterval = time.Second
 	// submitDelay lets a program finish handling a paste before Enter arrives.
 	submitDelay = 150 * time.Millisecond
-	// tidyDelay leaves the result of an agent's command on screen for a moment
-	// before its window moves to the shelf.
-	tidyDelay = 6 * time.Second
 	// maxSide is how many windows an agent may stack next to itself.
 	maxSide = 3
 	// outputInterval is how much output may be lost if the machine goes down.
@@ -42,6 +39,7 @@ type Kind string
 const (
 	Terminal Kind = "term"
 	Editor   Kind = "editor"
+	WallKind Kind = "wall"
 )
 
 // File is an entry of an editor window. Diffs are shown against Base.
@@ -92,10 +90,12 @@ type Tab struct {
 	Root    *Node    `json:"root"`
 	Focus   string   `json:"focus"`
 	Floats  []*Float `json:"floats,omitempty"` // the last one is on top
-	Shelf   []string `json:"shelf,omitempty"`
+	Wall    *Wall    `json:"wall,omitempty"`
+	Shelf   []string `json:"shelf,omitempty"` // of older versions, moved to the wall
 	Scratch string   `json:"scratch,omitempty"`
 	Notes   string   `json:"notes,omitempty"`
-	Saved   bool     `json:"saved,omitempty"` // kept in the list of saved tabs when closed
+	NotesW  float32  `json:"notesWidth,omitempty"` // share of the tab, once resized
+	Saved   bool     `json:"saved,omitempty"`      // kept in the list of saved tabs when closed
 	Zoom    bool     `json:"-"`
 	last    string   // tile focused before a floating window
 }
@@ -114,7 +114,9 @@ func (t *Tab) Panes() []string {
 	for _, f := range t.Floats {
 		out = append(out, f.Pane)
 	}
-	out = append(out, t.Shelf...)
+	if t.Wall != nil {
+		out = append(out, t.Wall.Cams...)
+	}
 	for _, id := range []string{t.Scratch, t.Notes} {
 		if id != "" && !slices.Contains(out, id) {
 			out = append(out, id)
@@ -123,8 +125,7 @@ func (t *Tab) Panes() []string {
 	return out
 }
 
-// pops tells whether a window comes and goes with a key. Hidden, it is not on
-// the shelf.
+// pops tells whether a window comes and goes with a key.
 func (t *Tab) pops(id string) bool { return id != "" && (id == t.Scratch || id == t.Notes) }
 
 // settle makes such a window a regular one.
@@ -141,9 +142,9 @@ func (t *Tab) settle(id string) {
 type Place string
 
 const (
-	Side     Place = "side"  // tiled next to its agent
+	OnWall   Place = "wall"  // in the wall, next to its agent
+	Side     Place = "side"  // a tile of its own
 	Floating Place = "float" // above the tiles
-	Shelf    Place = "shelf" // running, reduced to a chip
 	NewTab   Place = "tab"
 	SplitR   Place = "right"
 	SplitD   Place = "down"
@@ -277,6 +278,8 @@ func (c *Core) Label(p *Pane) string {
 	switch {
 	case p.Name != "":
 		return p.Name
+	case p.Kind == WallKind:
+		return "Wall"
 	case p.Kind == Editor:
 		if p.Active < len(p.Files) {
 			return filepath.Base(p.Files[p.Active].Path)
@@ -378,8 +381,8 @@ func (c *Core) Split(dir Dir, cwd, input string) *Pane {
 
 // tileFocus returns the focused tile, or the last one that was.
 func (c *Core) tileFocus(t *Tab) string {
-	for _, id := range []string{t.Focus, t.last} {
-		if n := t.Root.find(id); n != nil && !n.Folded {
+	for _, id := range []string{t.Spot(t.Focus), t.last} {
+		if n := t.Root.find(id); id != "" && n != nil && !n.Folded {
 			return id
 		}
 	}
@@ -405,16 +408,24 @@ func (c *Core) Focus(id string) {
 		return
 	}
 	c.Active = slices.Index(c.Tabs, t)
-	if slices.Contains(t.Shelf, id) || t.pops(id) && t.float(id) == nil && !t.Root.Contains(id) {
-		c.Float(id)
+	if t.pops(id) && t.float(id) == nil && !t.Root.Contains(id) {
+		if id == t.Notes {
+			c.dock(t, id, min(max(t.NotesW, 0.15), 0.7))
+		} else {
+			c.Float(id)
+		}
 	}
-	if t.Root.Contains(t.Focus) && t.Focus != id {
-		t.last = t.Focus
+	from, to := t.Spot(t.Focus), t.Spot(id)
+	if t.Root.Contains(from) && from != to {
+		t.last = from
 	}
-	if t.Zoom && t.Root.Contains(id) && t.Focus != id {
+	if t.Zoom && t.Root.Contains(to) && from != to {
 		t.Zoom = false
 	}
-	if n := t.Root.find(id); n != nil {
+	if t.OnWall(id) {
+		t.Wall.Big = id
+	}
+	if n := t.Root.find(to); n != nil {
 		n.Folded = false // the keyboard needs something to show
 	}
 	c.reportFocus(t.Focus, false)
@@ -459,12 +470,12 @@ func (c *Core) detach(t *Tab, id string) {
 		t.Zoom = false
 	}
 	t.Floats = slices.DeleteFunc(t.Floats, func(f *Float) bool { return f.Pane == id })
-	t.Shelf = slices.DeleteFunc(t.Shelf, func(p string) bool { return p == id })
+	c.leaveWall(t, id)
 }
 
 // refocus picks a window after the focused one went away.
 func (c *Core) refocus(t *Tab) {
-	if t.Root.Contains(t.Focus) || t.float(t.Focus) != nil {
+	if t.Root.Contains(t.Spot(t.Focus)) || t.float(t.Focus) != nil {
 		return
 	}
 	next := ""
@@ -472,9 +483,6 @@ func (c *Core) refocus(t *Tab) {
 		next = t.Floats[n-1].Pane
 	} else {
 		next = c.tileFocus(t)
-	}
-	if next == "" && len(t.Shelf) > 0 {
-		next = t.Shelf[len(t.Shelf)-1]
 	}
 	active := c.Tab() == t
 	t.Focus = next
@@ -499,7 +507,7 @@ var (
 // Float lifts a window above the tiles.
 func (c *Core) Float(id string) {
 	t := c.TabOf(id)
-	if t == nil || t.float(id) != nil {
+	if t == nil || t.float(id) != nil || c.Panes[id] != nil && c.Panes[id].Kind == WallKind {
 		return
 	}
 	r := floatRect
@@ -518,7 +526,9 @@ func (c *Core) Tile(id string) {
 	}
 	at := c.tileFocus(t)
 	c.detach(t, id)
-	t.settle(id)
+	if id != t.Notes {
+		t.settle(id)
+	}
 	c.tile(t, id, at, Row)
 	c.Focus(id)
 }
@@ -538,30 +548,19 @@ func (c *Core) ToggleFloat() {
 	c.Focus(id)
 }
 
-// Shelve hides a window while it keeps running.
-func (c *Core) Shelve(id string) {
+// hide puts away a window that comes back with a key.
+func (c *Core) hide(id string) {
 	t := c.TabOf(id)
-	if t == nil || slices.Contains(t.Shelf, id) {
+	if t == nil || !t.pops(id) {
 		return
 	}
 	c.detach(t, id)
-	if !t.pops(id) {
-		t.Shelf = append(t.Shelf, id)
-	}
 	if t.Root == nil && len(t.Floats) == 0 {
 		// The tab would be empty, so a fresh terminal takes the place.
-		p := c.newTerminal(c.Panes[id].CWD, "")
-		t.Root = leaf(p.ID)
+		t.Root = leaf(c.newTerminal(c.Root, "").ID)
 	}
 	c.refocus(t)
 	c.Redraw()
-}
-
-// Unshelve brings back the last hidden window.
-func (c *Core) Unshelve() {
-	if t := c.Tab(); t != nil && len(t.Shelf) > 0 {
-		c.Focus(t.Shelf[len(t.Shelf)-1])
-	}
 }
 
 // ToggleScratch shows or hides the scratch terminal of the tab.
@@ -573,22 +572,28 @@ func (c *Core) ToggleScratch() {
 	if t.Scratch == "" {
 		t.Scratch = c.newTerminal(c.cwd(), "").ID
 	} else if t.float(t.Scratch) != nil && t.Focus == t.Scratch {
-		c.Shelve(t.Scratch)
+		c.hide(t.Scratch)
 		return
 	}
 	c.Focus(t.Scratch)
 }
 
-// ToggleNotes shows or hides the notes, which are files of the user rather than
-// of a project. first is opened if the tab has none yet.
+// notesShare is the width of the notes until the user resizes them.
+const notesShare = 0.36
+
+// ToggleNotes shows or hides the notes on the right, which are files of the user
+// rather than of a project. first is opened if the tab has none yet.
 func (c *Core) ToggleNotes(first string) {
 	t := c.Tab()
 	switch {
 	case t == nil:
 	case c.Panes[t.Notes] == nil:
 		c.OpenNote(first)
-	case t.float(t.Notes) != nil && t.Focus == t.Notes:
-		c.Shelve(t.Notes)
+	case t.Focus == t.Notes:
+		if r, ok := t.Root.Layout(Rect{0, 0, 1, 1}, c.Fold).Rects[t.Notes]; ok && r.W < 1 {
+			t.NotesW = r.W
+		}
+		c.hide(t.Notes)
 	default:
 		c.Focus(t.Notes)
 	}
@@ -605,6 +610,9 @@ func (c *Core) OpenNote(path string) {
 		p = &Pane{ID: newID(), Kind: Editor}
 		c.Panes[p.ID] = p
 		t.Notes = p.ID
+		if t.NotesW == 0 {
+			t.NotesW = notesShare
+		}
 	}
 	p.open(File{Path: path})
 	c.Focus(p.ID)
@@ -660,7 +668,15 @@ func (c *Core) Close(id string) {
 	if p == nil {
 		return
 	}
-	if t != nil && t.Saved && len(t.Panes()) == 1 {
+	if p.Kind == WallKind {
+		if t != nil && t.Wall != nil { // it goes away with the last one
+			for _, cam := range slices.Clone(t.Wall.Cams) {
+				c.Close(cam)
+			}
+		}
+		return
+	}
+	if t != nil && t.Saved && (len(t.Panes()) == 1 || t.OnWall(id) && len(t.Panes()) == 2) {
 		c.park(t)
 	}
 	delete(c.Panes, id)
@@ -742,8 +758,8 @@ func (c *Core) CycleTab(step int) {
 // Rects returns where the windows of a tab are, in fractions of its area.
 func (t *Tab) Rects(fold Size) Layout {
 	all := Rect{0, 0, 1, 1}
-	if t.Zoom && t.Root.Contains(t.Focus) {
-		return Layout{Rects: map[string]Rect{t.Focus: all}}
+	if at := t.Spot(t.Focus); t.Zoom && t.Root.Contains(at) {
+		return Layout{Rects: map[string]Rect{at: all}}
 	}
 	return t.Root.Layout(all, fold)
 }
@@ -764,12 +780,13 @@ func (c *Core) Collapse(id string) bool {
 	if t == nil {
 		return false
 	}
+	id = t.Spot(id)
 	n := t.Root.find(id)
 	if n == nil || n.Folded || len(t.Root.open()) < 2 {
 		return false
 	}
 	n.Folded, t.Zoom = true, false
-	if t.Focus == id {
+	if t.Spot(t.Focus) == id {
 		next := t.Root.heir(id)
 		if c.Tab() == t {
 			c.Focus(next)
@@ -784,9 +801,10 @@ func (c *Core) Collapse(id string) bool {
 // CollapseOthers leaves a single tile open.
 func (c *Core) CollapseOthers(id string) {
 	t := c.TabOf(id)
-	if t == nil || !t.Root.Contains(id) {
+	if t == nil || !t.Root.Contains(t.Spot(id)) {
 		return
 	}
+	id = t.Spot(id)
 	c.Focus(id)
 	for _, o := range t.Root.open() {
 		if o != id {
@@ -823,7 +841,7 @@ func (c *Core) MoveFocus(to Direction) {
 		c.Focus(c.tileFocus(t))
 		return
 	}
-	if next := neighbour(rects, t.Focus, to); next != "" {
+	if next := neighbour(rects, t.Spot(t.Focus), to); next != "" {
 		c.Focus(next)
 	}
 }
@@ -840,9 +858,9 @@ func (c *Core) MoveWindow(to Direction) {
 		dy := map[Direction]float32{Up: -0.05, Down: 0.05}[to]
 		f.Place(Rect{f.Rect.X + dx, f.Rect.Y + dy, f.Rect.W, f.Rect.H})
 	} else {
-		if next := neighbour(c.openRects(t), t.Focus, to); next != "" {
+		if next := neighbour(c.openRects(t), t.Spot(t.Focus), to); next != "" {
 			t.Zoom = false
-			t.Root.swap(t.Focus, next)
+			t.Root.swap(t.Spot(t.Focus), next)
 		}
 	}
 	c.Redraw()
@@ -872,18 +890,7 @@ func (c *Core) OpenFile(t *Tab, f File) *Pane {
 	if p == nil {
 		p = &Pane{ID: newID(), Kind: Editor}
 		c.Panes[p.ID] = p
-		t.Zoom = false
-		if t.Root == nil {
-			t.Root = leaf(p.ID)
-		} else if t.Root.Dir == Row {
-			var total float32
-			for _, w := range t.Root.Weights {
-				total += w
-			}
-			t.Root.Kids, t.Root.Weights = append(t.Root.Kids, leaf(p.ID)), append(t.Root.Weights, total)
-		} else {
-			t.Root = &Node{Dir: Row, Kids: []*Node{t.Root, leaf(p.ID)}, Weights: []float32{1, 1}}
-		}
+		c.dock(t, p.ID, 0.5)
 	}
 	p.open(f)
 	c.Focus(p.ID)
@@ -1136,17 +1143,6 @@ func (c *Core) commandChanged(p *Pane) {
 		return
 	}
 	p.Finished, p.Code = true, cmd.Code
-	if p.Owner == "" || cmd.Code != 0 {
-		return
-	}
-	id := p.ID
-	time.AfterFunc(tidyDelay, func() {
-		c.Lock()
-		defer c.Unlock()
-		if p := c.Panes[id]; p != nil && p.Finished && !p.kept && c.FocusedPane() != p {
-			c.Shelve(id)
-		}
-	})
 }
 
 // wake releases the requests that wait for a terminal to progress.
@@ -1354,8 +1350,20 @@ func (c *Core) restore() bool {
 // adopt brings back the windows of a saved tab. It returns false if none is
 // worth it.
 func (c *Core) adopt(t *Tab, panes map[string]*Pane) bool {
+	for _, id := range t.Shelf {
+		if p := panes[id]; p != nil && p.Kind == Terminal && p.Owner == "" {
+			c.toWall(t, id, "")
+		} else if p != nil && p.Kind == Editor {
+			c.dock(t, id, 0.5)
+		}
+	}
+	t.Shelf = nil
 	for _, id := range t.Panes() {
 		p := panes[id]
+		if t.Wall != nil && id == t.Wall.Pane {
+			c.Panes[id] = &Pane{ID: id, Kind: WallKind}
+			continue
+		}
 		// Commands are not run again, so the windows of agents have nothing
 		// left to do.
 		if p == nil || p.Owner != "" || p.Kind == Editor && len(p.Files) == 0 {
