@@ -180,6 +180,7 @@ func (u *UI) write(d *doc, expected string) {
 			}
 			d.disk, d.saved, d.conflict, d.err = disk, version, false, ""
 			u.stale.Store(true)
+			u.projectSaved(d.path)
 			if d.path == u.core.Store.Path() {
 				if err := u.core.ReloadConfig(); err != nil {
 					u.say("Settings not applied: " + err.Error())

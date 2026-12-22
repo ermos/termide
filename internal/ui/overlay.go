@@ -230,6 +230,12 @@ func newPalette(u *UI, onlyFiles bool) *palette {
 	for _, c := range commands {
 		p.all = append(p.all, paletteItem{title: c.title, keys: pretty(c.keys), run: c.run})
 	}
+	for _, it := range u.extra() {
+		if it.keys != "" {
+			it.keys = pretty(it.keys) + "  "
+		}
+		p.all = append(p.all, it)
+	}
 	for _, it := range u.savedTabs() {
 		p.all = append(p.all, paletteItem{title: "Open " + it.title, detail: "saved tab", run: it.run})
 	}
@@ -498,7 +504,9 @@ func (d *agentDialog) start(u *UI) {
 		d.err = "This folder does not exist"
 		return
 	}
-	l := core.Launch{CWD: dir, Command: u.core.Config.Agents[d.profile].Command, Prompt: d.prompt.text(), Count: d.count, Split: d.split}
+	list := u.agents()
+	d.profile = min(d.profile, len(list)-1) // the project may have changed
+	l := core.Launch{CWD: dir, Command: list[d.profile].Command, Prompt: d.prompt.text(), Count: d.count, Split: d.split}
 	if d.worktree {
 		if l.Branch = strings.TrimSpace(d.branch.text()); l.Branch == "" {
 			d.err = "Name the branch of the worktree"
@@ -533,7 +541,7 @@ func (d *agentDialog) draw(u *UI) {
 
 	label("Account")
 	bx := left
-	for i, p := range u.core.Config.Agents {
+	for i, p := range u.agents() {
 		if bx+u.buttonWidth(p.Name) > right {
 			break
 		}

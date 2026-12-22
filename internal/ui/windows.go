@@ -927,6 +927,10 @@ func (u *UI) drawStatus(r rect) {
 		place += "  " + u.git.Branch
 	}
 	text(place, u.t.faint)
+	right = u.projectChip(right, y, r)
+	for _, s := range u.plugins.Status() {
+		text(u.cut(s, 11.5, sans, u.dp(220)), u.t.dim)
+	}
 	if u.broadcast {
 		text("Typing in every terminal", u.t.attention)
 	}

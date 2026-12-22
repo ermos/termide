@@ -104,6 +104,36 @@ opens as an image. Removing the link leaves the image in the folder.
 files in `~/.termide/notes`, saved as you type. "New note" and "Open a note" are in the
 command palette.
 
+## Projects
+
+A `.termide.yaml` in a folder configures Termide for what is under it. "Project settings"
+in the command palette starts one.
+
+```yaml
+commands:              # in the command palette
+  - name: Server
+    run: make dev
+    place: wall        # wall (default), side, float, quick or tab
+    key: ctrl+cmd+y    # optional
+    cwd: api           # optional, from this folder
+  - name: Tests
+    run: make test
+start: [Server, Tests] # what "Start the project" runs
+env:                   # added to new terminals
+  APP_ENV: dev
+agents:                # added to the New agent dialog
+  - name: Claude (plan)
+    command: claude --permission-mode plan
+```
+
+Nothing in it applies until you trust it from the bar at the bottom, and nothing runs until
+you ask. You are asked again when the file changes, unless you saved it in Termide.
+
+## Plugins
+
+Lua files in `~/.termide/plugins` add commands, shortcuts and texts in the status bar, run
+programs in windows and react to what happens. See [docs/plugins.md](docs/plugins.md).
+
 ## Saved tabs
 
 | Keys | Action |
@@ -205,6 +235,7 @@ them.
 - `internal/agent` receives hooks and MCP calls on a private Unix socket and
   keeps the state of every agent.
 - `internal/core` holds tabs, windows and what agents may do with them.
+- `internal/plugin` runs plugins with [GopherLua](https://github.com/yuin/gopher-lua).
 - `internal/ui` draws everything with [Gio](https://gioui.org).
 - `internal/edit`, `internal/git` and `internal/files` back the editor and the
   side panels.
