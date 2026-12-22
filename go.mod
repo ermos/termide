@@ -2,6 +2,8 @@ module github.com/ermos/termide
 
 go 1.27.1
 
+toolchain go1.27.5
+
 require (
 	gioui.org v0.10.3
 	gioui.org/x v0.10.3
@@ -15,7 +17,7 @@ require (
 	github.com/yuin/goldmark v1.7.17
 	github.com/yuin/gopher-lua v1.1.2
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/image v0.49.0
+	golang.org/x/image v0.48.0
 	golang.org/x/sys v0.51.0
 )
 
@@ -34,9 +36,9 @@ require (
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/exp v0.0.0-20260410095643-746e56fc9e2f // indirect
 	golang.org/x/exp/shiny v0.0.0-20250408133849-7e4ce0ab07d0 // indirect
-	golang.org/x/net v0.63.0 // indirect
-	golang.org/x/oauth2 v0.35.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/text v0.45.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 )
