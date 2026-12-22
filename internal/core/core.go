@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -145,6 +146,7 @@ const (
 	OnWall   Place = "wall"  // in the wall, next to its agent
 	Side     Place = "side"  // a tile of its own
 	Floating Place = "float" // above the tiles
+	Quick    Place = "quick" // same, until its command is over and dismissed
 	NewTab   Place = "tab"
 	SplitR   Place = "right"
 	SplitD   Place = "down"
@@ -172,7 +174,9 @@ type Core struct {
 	Clipboard  func([]byte)
 	OnActivity func() // files may have changed
 	OnOpen     func(path string, line int)
-	OnNote     func(path string) error // before and after an agent uses a note
+	OnCommand  func(pane string, cmd vt.Command) // one ended, in any terminal
+	OnAgent    func(a agent.Agent)               // its status changed
+	OnNote     func(path string) error           // before and after an agent uses a note
 
 	Focused   bool
 	LastAgent string
@@ -207,7 +211,7 @@ func New(dataDir, home, bin string) (*Core, error) {
 		// One socket per process, so two instances never steal each other's agents.
 		socket: filepath.Join(os.TempDir(), fmt.Sprintf("termide-%d.sock", os.Getpid())),
 		Redraw: func() {}, Alert: func(string, string) {}, Attention: func(int, bool) {},
-		Clipboard: func([]byte) {}, OnActivity: func() {}, Focused: true,
+		Clipboard: func([]byte) {}, OnActivity: func() {}, OnCommand: func(string, vt.Command) {}, OnAgent: func(agent.Agent) {}, Focused: true,
 	}
 	c.Config, err = c.Store.Load(home)
 	c.terms = term.NewManager(c.callbacks())
@@ -331,9 +335,10 @@ func (c *Core) startWith(p *Pane, input, history string) {
 	if info, err := os.Stat(p.CWD); err != nil || !info.IsDir() {
 		p.CWD = c.Home
 	}
-	argv, env := c.shell.Command(c.Config.Shell, os.Environ(), map[string]string{
-		agent.EnvSocket: c.socket, agent.EnvPane: p.ID, "PWD": p.CWD,
-	})
+	vars := map[string]string{}
+	maps.Copy(vars, c.projectEnv(p.CWD))
+	maps.Copy(vars, map[string]string{agent.EnvSocket: c.socket, agent.EnvPane: p.ID, "PWD": p.CWD})
+	argv, env := c.shell.Command(c.Config.Shell, os.Environ(), vars)
 	fg, bg := c.Config.TerminalColors()
 	s, err := c.terms.Start(term.Options{
 		ID: p.ID, Argv: argv, Env: env, CWD: p.CWD, Cols: 100, Rows: 30,
@@ -1134,6 +1139,7 @@ func (c *Core) commandChanged(p *Pane) {
 		return
 	}
 	p.commands = cmd.Count
+	c.OnCommand(p.ID, cmd)
 	if cmd.Code != 0 && cmd.Code != 130 && cmd.Text != "" && p.Agent == nil {
 		p.Hint, p.Taken = &cmd, nil
 		c.findTaken(p)
@@ -1179,6 +1185,7 @@ func (c *Core) agentsChanged(list []agent.Agent) {
 		if c.statuses[a.Pane] == a.Status {
 			continue
 		}
+		c.OnAgent(a)
 		focused := c.Focused && c.FocusedPane() == p
 		if focused && (a.Status == agent.Done || a.Status == agent.Failed) {
 			go c.tracker.Seen(a.Pane)

@@ -109,6 +109,9 @@ func init() {
 		{"Toggle full screen", "ctrl+cmd+f", func(u *UI) { u.win.ToggleFullscreen() }},
 		{"Switch between the dark and light themes", "", (*UI).switchTheme},
 		{"Open settings (config.json)", "cmd+,", func(u *UI) { u.openFile(u.core.Store.Path(), 0) }},
+		{"Project settings (.termide.yaml)", "", (*UI).projectSettings},
+		{"Plugins…", "", (*UI).openPlugins},
+		{"New plugin…", "", (*UI).newPlugin},
 		{"Remove this worktree…", "", (*UI).removeWorktree},
 		{"Quit", "cmd+q", (*UI).Quit},
 	}
@@ -175,6 +178,9 @@ func (u *UI) key(e key.Event) {
 			c.run(u)
 			return
 		}
+	}
+	if u.extraKey(chord) {
+		return
 	}
 	if rest, ok := strings.CutPrefix(chord, "cmd+"); ok {
 		for i, r := range digitRow {

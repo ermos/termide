@@ -26,6 +26,7 @@ import (
 	"github.com/ermos/termide/internal/core"
 	"github.com/ermos/termide/internal/files"
 	"github.com/ermos/termide/internal/git"
+	"github.com/ermos/termide/internal/plugin"
 )
 
 const (
@@ -105,6 +106,11 @@ type UI struct {
 	matches   []files.Match
 	searched  string
 
+	moved   bool          // to another project, which plugins do not know yet
+	project *core.Project // settings of the current project, or nil
+	plugins *plugin.Manager
+	copied  string // for the clipboard, in the next frame
+
 	watcher    *files.Watcher
 	watched    string
 	stale      atomic.Bool // files or git state may have changed
@@ -126,6 +132,7 @@ func New(c *core.Core, win Window) (*UI, error) {
 	c.Redraw = win.Invalidate
 	c.OnActivity = func() { u.stale.Store(true); win.Invalidate() }
 	c.OnNote = u.syncNote
+	u.startPlugins()
 	c.OnOpen = func(path string, line int) { u.gotos[path] = line }
 	if err := u.applyConfig(); err != nil && u.f == nil {
 		return nil, err
@@ -193,6 +200,8 @@ func (u *UI) Frame(gtx layout.Context) {
 	u.gtx, u.ops, u.size, u.now = gtx, gtx.Ops, gtx.Constraints.Max, time.Now()
 	u.scale = gtx.Metric.PxPerDp
 	u.events()
+	u.copy(u.copied)
+	u.copied = ""
 
 	u.hits = u.hits[:0]
 	u.clip = rect{Max: u.size}
@@ -475,7 +484,8 @@ func (u *UI) drawTip() {
 func (u *UI) refresh() {
 	root := u.core.Root
 	if root != u.root {
-		u.root, u.git, u.matches, u.searched = root, nil, nil, ""
+		u.root, u.git, u.project, u.matches, u.searched = root, nil, nil, nil, ""
+		u.moved = true
 		u.tree = map[string][]files.Entry{}
 		u.stale.Store(true)
 	}
@@ -502,10 +512,16 @@ func (u *UI) refresh() {
 				tree[d] = list
 			}
 		}
+		project, scripts := u.core.FindProject(root), u.plugins.Fingerprint()
 		return func() {
 			u.busy = false
+			u.plugins.Refresh(scripts)
 			if u.root == root {
 				u.git, u.tree = st, tree
+				if u.setProject(project); u.moved {
+					u.moved = false
+					u.plugins.Emit("project_changed", map[string]any{"root": root})
+				}
 			}
 		}
 	})
@@ -525,7 +541,10 @@ func (u *UI) watch() {
 	if u.watcher == nil {
 		return
 	}
-	dirs := u.openDirs()
+	dirs := append(u.openDirs(), u.core.Store.PluginsDir())
+	if u.project != nil {
+		dirs = append(dirs, u.project.Dir)
+	}
 	for _, d := range u.docs {
 		dirs = append(dirs, d.dir())
 	}

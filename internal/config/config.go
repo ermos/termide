@@ -33,10 +33,11 @@ type Config struct {
 
 type Store struct{ Dir string }
 
-func (s Store) Path() string      { return filepath.Join(s.Dir, "config.json") }
-func (s Store) NotesDir() string  { return filepath.Join(s.Dir, "notes") }
-func (s Store) ImagesDir() string { return filepath.Join(s.Dir, "images") }
-func (s Store) statePath() string { return filepath.Join(s.Dir, "state.json") }
+func (s Store) Path() string       { return filepath.Join(s.Dir, "config.json") }
+func (s Store) NotesDir() string   { return filepath.Join(s.Dir, "notes") }
+func (s Store) ImagesDir() string  { return filepath.Join(s.Dir, "images") }
+func (s Store) PluginsDir() string { return filepath.Join(s.Dir, "plugins") }
+func (s Store) statePath() string  { return filepath.Join(s.Dir, "state.json") }
 
 func Default(home string) Config {
 	return Config{
