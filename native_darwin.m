@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 
 extern void termideQuit(void);
+extern void termideStop(void);
 
 @interface TermideQuit : NSObject
 - (void)quit:(id)sender;
@@ -20,6 +21,31 @@ void showButtons(void) {
 	});
 }
 
+static _Atomic bool overTitleBar;
+
+void setOverTitleBar(int over) { overTitleBar = over; }
+
+// doubleClick does what the system settings ask for on a title bar.
+static void doubleClick(void) {
+	NSString *action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+	if ([action isEqualToString:@"Minimize"]) {
+		[termideWindow miniaturize:nil];
+	} else if (![action isEqualToString:@"None"]) {
+		[termideWindow zoom:nil];
+	}
+}
+
+static void addWindowMenu(void) {
+	NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Window"];
+	// Without the usual ⌘M, which sends a terminal to the shelf.
+	[menu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@""];
+	[menu addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
+	NSMenuItem *item = [NSMenuItem new];
+	item.submenu = menu;
+	[NSApp.mainMenu addItem:item];
+	NSApp.windowsMenu = menu;
+}
+
 void setupWindow(CFTypeRef viewRef) {
 	NSView *view = (__bridge NSView *)viewRef;
 	dispatch_async(dispatch_get_main_queue(), ^{
@@ -32,6 +58,21 @@ void setupWindow(CFTypeRef viewRef) {
 		NSButton *close = [termideWindow standardWindowButton:NSWindowCloseButton];
 		close.target = quitTarget;
 		close.action = @selector(quit:);
+		// Brings back the last size and position, and records the next ones.
+		[termideWindow setFrameAutosaveName:@"main"];
+		// Gio starts dragging on the first click and never reports the second.
+		[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^NSEvent *(NSEvent *e) {
+			if (e.window != termideWindow || e.clickCount != 2 || !overTitleBar) {
+				return e;
+			}
+			doubleClick();
+			return nil;
+		}];
+		// The Dock and the end of the session quit without asking us first.
+		[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationWillTerminateNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+			termideStop();
+		}];
+		addWindowMenu();
 		for (NSMenuItem *top in NSApp.mainMenu.itemArray) {
 			for (NSMenuItem *item in top.submenu.itemArray) {
 				if (item.action == @selector(terminate:)) {

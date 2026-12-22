@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"gioui.org/app"
-	"gioui.org/io/system"
 	"gioui.org/op"
 	"gioui.org/unit"
 
@@ -66,11 +66,21 @@ func newCore() (*core.Core, error) {
 type window struct {
 	*app.Window
 	fullscreen bool
+	stop       func()
 }
 
 // These change the window from the outside, so they must not run in a frame.
 
-func (w *window) Close() { go w.Perform(system.ActionClose) }
+// Close ends the application. Asking Gio to close the window instead would press
+// the close button, which is what brings us here.
+func (w *window) Close() {
+	go func() {
+		w.stop()
+		os.Exit(0)
+	}()
+}
+
+func (w *window) OverTitleBar(over bool) { setOverTitleBar(over) }
 
 func (w *window) ToggleFullscreen() {
 	mode := app.Fullscreen
@@ -81,7 +91,8 @@ func (w *window) ToggleFullscreen() {
 }
 
 func run(c *core.Core) error {
-	w := &window{Window: new(app.Window)}
+	w := &window{Window: new(app.Window), stop: sync.OnceFunc(c.Stop)}
+	onStop = w.stop
 	w.Option(app.Title("Termide"), app.Size(unit.Dp(1440), unit.Dp(900)), app.MinSize(unit.Dp(720), unit.Dp(420)), app.Decorated(false))
 	screen, err := ui.New(c, w)
 	if err != nil {
@@ -102,7 +113,7 @@ func run(c *core.Core) error {
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
-			c.Stop()
+			w.stop()
 			return e.Err
 		case app.ViewEvent:
 			setupWindow(e)
