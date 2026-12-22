@@ -20,7 +20,7 @@ A tab holds tiles, floating windows and a wall.
 | Keys | Action |
 | --- | --- |
 | ⌘E | Scratch terminal: appears over your work, disappears with the same key, keeps its state |
-| ⌘N | Notes: they open on the right and hide with the same key |
+| ⌘N | Notes of the tab: their list opens on the right and hides with the same key |
 | ⌘R | Run one command in a temporary window, closed with Enter when it is done |
 | ⌘G | Turn a tile into a floating window and back |
 | ⇧⌘G | New terminal in the wall |
@@ -116,9 +116,23 @@ opens as an image. Removing the link leaves the image in the folder.
 
 ## Notes
 
-⌘N opens your notes on the right of any tab, ready to type, as a page. They are Markdown
-files in `~/.termide/notes`, saved as you type. "New note" and "Open a note" are in the
-command palette.
+⌘N opens the list of the notes on the right, the last one written first. Each tab has its
+own notes, and its own side panel: other tabs and their agents do not see them.
+
+| In the notes | Action |
+| --- | --- |
+| ↑, ↓, ↩, or the mouse | Choose a note and open it |
+| Type | Find a note, or name a new one |
+| ⇧⌘N | New note |
+| Esc | Back to the list, then hide it |
+| ⌘⌫, or right click | Move a note to the trash, rename it |
+
+Notes are saved as you type. Claude Code and opencode are told to write there what they
+make for you, such as plans, summaries and to-do lists, rather than in loose files.
+
+They are Markdown files in `~/.termide/notes`, in a folder for each tab. Closing a tab
+keeps its notes: they come back with it if it is saved, or with "Notes of closed tabs" in
+the command palette.
 
 ## Projects
 
@@ -214,12 +228,12 @@ it runs something this way.
 | `send` | Type text or keys such as Ctrl+C |
 | `move`, `close` | Move a window to the wall, a tile, a floating window or a tab, close it |
 | `open_file` | Show a file and line in the editor |
-| `list_notes`, `read_note` | List your notes, read one |
-| `write_note` | Add to a note or replace a part of it |
+| `list_notes`, `read_note` | List the notes of the tab, read one |
+| `write_note` | Create a note, add to it or replace a part of it |
 
 An agent reads only the windows of its tab and the ones it opened, and it types
-in, moves or closes only the ones it opened. Your notes are open to the agents of
-every tab. `list`, `read`, `wait`, `list_notes` and `read_note` are allowed without
+in, moves or closes only the ones it opened. It sees and changes the notes
+of its tab only. `list`, `read`, `wait` and the tools for notes are allowed without
 asking. The others go through the permission rules of Claude, so
 `run` is as guarded as its Bash tool. Your focus never moves on its own.
 

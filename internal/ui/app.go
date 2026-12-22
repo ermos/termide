@@ -74,7 +74,8 @@ type UI struct {
 	composing bool
 	ime       key.Snippet // the last text of the input method, as it knows it
 	imeSel    key.Range
-	caret     rect // where typed text goes on screen
+	notes     map[string]*noteList // by window
+	caret     rect                 // where typed text goes on screen
 
 	input    *field // focused field outside overlays
 	overlay  overlay
@@ -126,12 +127,12 @@ func New(c *core.Core, win Window) (*UI, error) {
 	u := &UI{
 		core: c, win: win, clip: rect{Max: image.Pt(1<<20, 1<<20)},
 		panes: map[string]*paneView{}, scrolls: map[string]int{}, docs: map[string]*doc{}, diffs: map[core.File]*diffView{},
-		gotos: map[string]int{}, known: map[string]lookup{}, images: map[string]*mdPicture{}, asText: map[string]bool{}, tree: map[string][]files.Entry{}, open: map[string]bool{},
+		gotos: map[string]int{}, known: map[string]lookup{}, images: map[string]*mdPicture{}, asText: map[string]bool{}, notes: map[string]*noteList{}, tree: map[string][]files.Entry{}, open: map[string]bool{},
 		message: newField("Commit message"), query: newField("Search in project"),
 	}
 	c.Redraw = win.Invalidate
 	c.OnActivity = func() { u.stale.Store(true); win.Invalidate() }
-	c.OnNote = u.syncNote
+	c.OnNote, c.Say = u.syncNote, u.say
 	u.startPlugins()
 	c.OnOpen = func(path string, line int) { u.gotos[path] = line }
 	if err := u.applyConfig(); err != nil && u.f == nil {

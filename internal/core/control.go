@@ -46,9 +46,9 @@ func (c *Core) handleRequest(r agent.Request) (agent.Response, error) {
 		}
 		return out, nil
 	case "notes":
-		return c.listNotes()
+		return c.listNotes(c.TabOf(caller.ID)), nil
 	case "read_note", "write_note":
-		return c.controlNote(r)
+		return c.controlNote(c.TabOf(caller.ID), r)
 	case "read", "wait":
 		p, err := c.visible(caller, r.Window)
 		if err != nil {

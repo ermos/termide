@@ -82,7 +82,7 @@ func (in *Integration) opencodeConfig(env map[string]string) string {
 			"type": "local", "command": []string{in.bin, "mcp"}, "enabled": true,
 			"environment": map[string]string{agent.EnvPane: env[agent.EnvPane], agent.EnvSocket: env[agent.EnvSocket]},
 		}},
-		"permission": map[string]string{"termide_run": "ask", "termide_send": "ask", "termide_write_note": "ask"},
+		"permission": map[string]string{"termide_run": "ask", "termide_send": "ask"},
 	})
 	return string(out)
 }
@@ -106,7 +106,7 @@ func claudeSettings(bin string) []byte {
 	}
 	// Running commands still goes through the usual permission prompt.
 	var allow []string
-	for _, name := range agent.ReadOnlyTools {
+	for _, name := range agent.FreeTools {
 		allow = append(allow, "mcp__termide__"+name)
 	}
 	out, _ := json.MarshalIndent(map[string]any{

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -74,6 +75,7 @@ func (u *UI) forget() {
 	for id := range u.panes {
 		if u.core.Panes[id] == nil {
 			delete(u.panes, id)
+			delete(u.notes, id)
 		}
 	}
 	used := map[string]bool{}
@@ -352,6 +354,13 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 
 	x = u.stateMark(p, x, y)
 	name := u.core.Label(p)
+	if u.isNotes(p) && p.Name == "" {
+		if name = "Notes"; len(p.Files) > 0 {
+			u.iconButton("note-back", iconBack, image.Rect(x-u.dp(4), y-bs/2, x-u.dp(4)+bs, y+bs/2), "Back to the notes  Esc", func() { u.backToNotes(p) })
+			x += bs
+			name = strings.TrimSuffix(filepath.Base(p.Files[0].Path), ".md")
+		}
+	}
 	c := u.t.dim
 	if focused {
 		c = u.t.text
@@ -365,8 +374,6 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 		detail = "opened by the agent"
 	case t.Scratch == id:
 		detail = "scratch"
-	case t.Notes == id:
-		detail = "notes"
 	case p.Kind == core.Terminal && p.Name+p.Command == "" && p.Agent == nil:
 		if cmd := p.Screen.LastCommand(); cmd.Running {
 			detail = cmd.Text
@@ -390,7 +397,8 @@ func (u *UI) stateMark(p *core.Pane, x, y int) int {
 		return x
 	case p.Kind == core.Editor:
 		if p.Active < len(p.Files) {
-			if d := u.docs[p.Files[p.Active].Path]; d != nil && d.modified() {
+			// Notes are saved as they are written, unless something is wrong.
+			if d := u.docs[p.Files[p.Active].Path]; d != nil && d.modified() && (d.conflict || !u.isNote(d.path)) {
 				u.dot(mid, y, 7, u.t.mod)
 				return x + u.dp(15)
 			}

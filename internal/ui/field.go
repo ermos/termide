@@ -19,6 +19,7 @@ type field struct {
 	buf    *edit.Buffer
 	hint   string
 	multi  bool
+	on     bool // it has the keyboard without being the input
 	change func()
 	enter  func(shift bool)
 	escape func()
@@ -78,7 +79,7 @@ func (f *field) rowOf(p edit.Pos) int {
 // drawField draws the content of a field, without any decoration.
 func (u *UI) drawField(f *field, r rect, size float32) {
 	g := u.grid(size)
-	focused := u.input == f || u.overlay != nil && u.overlay.field() == f
+	focused := f.on || u.input == f || u.overlay != nil && u.overlay.field() == f
 	cols, visible := max(1, r.Dx()/g.w-1), max(1, r.Dy()/g.h)
 	f.wrap(cols)
 	cur := f.rowOf(f.buf.Cur)
@@ -159,7 +160,7 @@ func (u *UI) drawField(f *field, r rect, size float32) {
 // box draws a field with a border.
 func (u *UI) box(f *field, r rect, size float32) {
 	c := u.t.border
-	if u.input == f || u.overlay != nil && u.overlay.field() == f {
+	if f.on || u.input == f || u.overlay != nil && u.overlay.field() == f {
 		c = u.t.dim
 	}
 	u.round(r, 7, u.t.term)
