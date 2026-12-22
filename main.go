@@ -1,0 +1,122 @@
+// Termide is a terminal built around AI coding agents.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"gioui.org/app"
+	"gioui.org/io/system"
+	"gioui.org/op"
+	"gioui.org/unit"
+
+	"github.com/ermos/termide/internal/agent"
+	"github.com/ermos/termide/internal/core"
+	"github.com/ermos/termide/internal/ui"
+)
+
+func main() {
+	if len(os.Args) > 1 {
+		var err error
+		switch os.Args[1] {
+		case "hook", "open", "notify":
+			err = agent.RunCLI(os.Args[1:], os.Stdin, os.Stdout)
+		case "mcp":
+			err = agent.ServeMCP(context.Background())
+		default:
+			err = fmt.Errorf("unknown command %q, use open, notify or mcp", os.Args[1])
+		}
+		exitOn(err)
+		return
+	}
+	c, err := newCore()
+	exitOn(err)
+	go func() {
+		exitOn(run(c))
+		os.Exit(0)
+	}()
+	app.Main()
+}
+
+func exitOn(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "termide:", err)
+		os.Exit(1)
+	}
+}
+
+func newCore() (*core.Core, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	data := os.Getenv("TERMIDE_HOME")
+	if data == "" {
+		data = filepath.Join(home, ".termide")
+	}
+	return core.New(data, home, bin)
+}
+
+type window struct {
+	*app.Window
+	fullscreen bool
+}
+
+// These change the window from the outside, so they must not run in a frame.
+
+func (w *window) Close() { go w.Perform(system.ActionClose) }
+
+func (w *window) ToggleFullscreen() {
+	mode := app.Fullscreen
+	if w.fullscreen {
+		mode = app.Windowed
+	}
+	go w.Option(mode.Option())
+}
+
+func run(c *core.Core) error {
+	w := &window{Window: new(app.Window)}
+	w.Option(app.Title("Termide"), app.Size(unit.Dp(1440), unit.Dp(900)), app.MinSize(unit.Dp(720), unit.Dp(420)), app.Decorated(false))
+	screen, err := ui.New(c, w)
+	if err != nil {
+		return err
+	}
+	c.Attention = setAttention
+	c.Alert = func(title, body string) { alert(c, title, body) }
+	if err := c.Start(); err != nil {
+		return err
+	}
+	onQuit = func() {
+		c.Lock()
+		screen.Quit()
+		c.Unlock()
+		w.Invalidate()
+	}
+	var ops op.Ops
+	for {
+		switch e := w.Event().(type) {
+		case app.DestroyEvent:
+			c.Stop()
+			return e.Err
+		case app.ViewEvent:
+			setupWindow(e)
+		case app.ConfigEvent:
+			w.fullscreen = e.Config.Mode == app.Fullscreen
+			c.Lock()
+			c.SetFocused(e.Config.Focused)
+			screen.Fullscreen = w.fullscreen
+			c.Unlock()
+			showButtons()
+		case app.FrameEvent:
+			ops.Reset()
+			screen.Frame(app.NewContext(&ops, e))
+			e.Frame(&ops)
+		}
+	}
+}

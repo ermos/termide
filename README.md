@@ -1,0 +1,113 @@
+# Termide
+
+A terminal for macOS built around AI coding agents, written entirely in Go: its
+own terminal emulator, its own GPU rendering, no web view and no JavaScript.
+
+## Build
+
+Requires macOS 14+, Go 1.26 and the Xcode command line tools.
+
+```sh
+make run       # build build/bin/Termide.app and open it
+make install   # copy it to /Applications
+make test lint
+```
+
+## Windows
+
+A tab holds tiles, floating windows and a shelf.
+
+| Keys | Action |
+| --- | --- |
+| ⌘E | Scratch terminal: appears over your work, disappears with the same key, keeps its state |
+| ⌘R | Run one command in a temporary window, closed with Enter when it is done |
+| ⌘G | Turn a tile into a floating window and back |
+| ⌘M, ⌘U | Send a window to the shelf, bring the last one back. It keeps running, point at its chip to see it |
+| ⇧⌘↩ | Maximize |
+| ⌘T, ⌘D, ⇧⌘D, ⌘W | New tab, split right, split down, close |
+| ⌥⌘ arrows, ⌥⇧⌘ arrows | Move the focus, move the window |
+| ⌥⌘I | Type in every terminal of the tab |
+
+Drag a floating window by its header and resize it by its edges.
+
+## Agents
+
+Type `claude` in any terminal: Termide follows it without any setup.
+
+- **Windows**: Claude gets tools to run commands in windows next to its own
+  instead of hidden shells. See below.
+- **Status**: working, needs you, done or failed, with the current tool and the
+  context usage. Notifications and a Dock badge when Termide is in the background.
+- **Permissions**: allow or deny a request from the sidebar or the window,
+  whichever tab the agent is in. Answering in the terminal still works.
+- **Isolated work**: start an agent on its own branch and git worktree, or
+  several attempts at the same task in parallel.
+- **Review**: comment lines of a file or a diff, then send all the comments to
+  the agent as one prompt.
+- **Failed commands**: send the command and its output to an agent.
+- **Resume**: after a restart, each Claude session is ready to resume with Enter.
+
+| Keys | Action |
+| --- | --- |
+| ⇧⌘A | New agent |
+| ⌘J | Next agent that needs you |
+| ⇧⌘M | Overview of all agents |
+| ⌘L, ⌘↩ | Comment the selection, send the comments |
+| ⇧⌘E | Fix the last failed command |
+| ⌘P, ⇧⌘P, ⇧⌘F | Open file, commands, search in project |
+| ⌘ click | Open a path or URL printed in a terminal |
+
+The command palette lists the rest.
+
+Codex, Gemini, OpenCode, Aider and others are detected from their process. They
+have no hooks, so their status is inferred from their output, and permissions are
+answered in the terminal.
+
+## MCP server
+
+`termide mcp` is added to every Claude session started in Termide.
+
+| Tool | Use |
+| --- | --- |
+| `run` | Run a command in a visible window, optionally wait for it |
+| `wait` | Wait for a text in the output or for the end, with the exit code |
+| `read`, `list` | Read a window, list them |
+| `send` | Type text or keys such as Ctrl+C |
+| `move`, `close` | Tile, float, shelve or close a window |
+| `open_file` | Show a file and line in the editor |
+
+An agent reads only the windows of its tab and the ones it opened, and it types
+in, moves or closes only the ones it opened. `list`, `read` and `wait` are
+allowed without asking. The others go through the permission rules of Claude, so
+`run` is as guarded as its Bash tool. Your focus never moves on its own.
+
+Any other MCP client started inside a Termide terminal can use `termide mcp` too.
+
+## Command line
+
+Inside a Termide terminal, `termide open main.go:42` opens a file in the editor and
+`termide notify "build done"` sends a notification.
+
+## Settings
+
+⌘, opens `~/.termide/config.json`, applied on save. Each entry of `agents` is a
+command offered by the New agent dialog; one is created per `~/.claude-*`
+configuration directory. `resumeAgents: true` resumes sessions without waiting
+for Enter.
+
+## How it works
+
+- `internal/vt` is the terminal emulator, `internal/term` runs shells in PTYs.
+- `internal/shell` injects shell integration and puts a `claude` wrapper first in
+  `PATH`. The wrapper adds hooks and the MCP server through `--settings` and
+  `--mcp-config`; your own configuration files are never modified.
+- `internal/agent` receives hooks and MCP calls on a private Unix socket and
+  keeps the state of every agent.
+- `internal/core` holds tabs, windows and what agents may do with them.
+- `internal/ui` draws everything with [Gio](https://gioui.org).
+- `internal/edit`, `internal/git` and `internal/files` back the editor and the
+  side panels.
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE)
