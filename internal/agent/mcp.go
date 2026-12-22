@@ -6,10 +6,15 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// Rules tells agents to work in sight of the user. It goes in their system prompt,
+// since they may load the tools and what comes with them only when asked.
+const Rules = `You run inside Termide, a terminal whose user watches what you do. Run scripts, builds, tests, installs, linters, dev servers, deployments and any other program with the "run" tool of the "termide" MCP server instead of your built-in shell. It shows them live in a wall of windows next to you. Pass wait_seconds to get the output and the exit code back, as your shell would give them. If the tools of termide are not loaded yet, load them first. Keep the built-in shell for quick lookups that only read, such as ls, cat, grep or git status, and for when the termide server does not work.`
+
 const instructions = `You run inside Termide, a terminal the user is looking at. These tools open and control real terminal windows next to you.
 
-Prefer "run" over your built-in shell for anything the user would want to watch or keep: dev servers, watchers, builds, test suites, logs, deployments, interactive programs. Keep the built-in shell for quick lookups whose output only matters to you.
+Use "run" instead of your built-in shell for every program: scripts, builds, tests, installs, dev servers, watchers, logs, deployments. Keep the built-in shell for quick lookups that only read.
 
+- Windows go to a wall next to you, where the user sees all of them at once and enlarges one with a click. Leave place empty unless the user wants something else.
 - "run" returns immediately with a window id unless you pass wait_seconds. For a server, run it, then "wait" for the text that says it is ready.
 - Reuse a finished window by passing its id to "run" instead of opening a new one.
 - Windows show the user what you do, so give them short, clear titles.
@@ -21,7 +26,7 @@ type runInput struct {
 	Command string `json:"command" jsonschema:"shell command, run in the user's interactive shell"`
 	Title   string `json:"title,omitempty" jsonschema:"short name shown on the window, such as dev server"`
 	CWD     string `json:"cwd,omitempty" jsonschema:"directory, defaults to yours"`
-	Place   string `json:"place,omitempty" jsonschema:"side (default, stacked next to you), float (above the others, to draw attention), shelf (hidden, for background work) or tab"`
+	Place   string `json:"place,omitempty" jsonschema:"wall (default, a grid of live windows next to you), side (a tile of its own), float (above the others, to draw attention) or tab"`
 	Window  string `json:"window,omitempty" jsonschema:"id of a finished window of yours to reuse"`
 	Wait    int    `json:"wait_seconds,omitempty" jsonschema:"wait up to this long for the command to end, 600 at most"`
 	Lines   int    `json:"lines,omitempty" jsonschema:"trailing lines of output to return, 80 by default"`
@@ -51,7 +56,7 @@ type sendInput struct {
 
 type moveInput struct {
 	Window string `json:"window" jsonschema:"window id"`
-	Place  string `json:"place" jsonschema:"side, float, shelf or tab"`
+	Place  string `json:"place" jsonschema:"wall, side, float or tab"`
 }
 
 type openInput struct {

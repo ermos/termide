@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ermos/termide/internal/agent"
 	"github.com/ermos/termide/internal/shell"
 	"github.com/ermos/termide/internal/term"
 	"github.com/ermos/termide/internal/vt"
@@ -41,7 +42,7 @@ func TestIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			argv, env := in.Command(bin, []string{"HOME=" + home, "PATH=/usr/bin:/bin", "CLAUDECODE=1"}, nil)
+			argv, env := in.Command(bin, []string{"HOME=" + home, "PATH=/usr/bin:/bin", "CLAUDECODE=1"}, map[string]string{agent.EnvPane: "pane"})
 
 			var mu sync.Mutex
 			var dirs, commands []string
@@ -59,8 +60,8 @@ func TestIntegration(t *testing.T) {
 				},
 				Exit: func(_ string, code int) { exited <- code },
 			})
-			script := `echo "rc=$USER_RC hist=$HISTFILE nested=$CLAUDECODE;"; claude hello; claude mcp list; (exit 3)` + "\recho code=$?; exit 4\r"
-			s, err := m.Start(term.Options{ID: "a", Argv: argv, Env: env, CWD: home, Cols: 400, Rows: 40, Input: script})
+			script := `echo "rc=$USER_RC hist=$HISTFILE nested=$CLAUDECODE;"; claude hello; claude mcp list; claude --append-system-prompt mine; echo "$OPENCODE_CONFIG_CONTENT" | tr -d "\\n"; (exit 3)` + "\recho code=$?; exit 4\r"
+			s, err := m.Start(term.Options{ID: "a", Argv: argv, Env: env, CWD: home, Cols: 2000, Rows: 40, Input: script})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -79,8 +80,8 @@ func TestIntegration(t *testing.T) {
 			out := screen.Tail(100)
 			want := []string{
 				"rc=loaded", "nested=;", "code=3",
-				"real[--mcp-config " + home + "/termide/claude-mcp.json --settings " + home + "/termide/claude-settings.json hello]",
-				"real[mcp list]",
+				"real[--append-system-prompt " + agent.Rules + " --mcp-config " + home + "/termide/claude-mcp.json --settings " + home + "/termide/claude-settings.json hello]",
+				"real[mcp list]", "claude-settings.json --append-system-prompt mine]", `"TERMIDE_PANE":"pane"`,
 			}
 			if len(dirs) == 0 || dirs[0] != home {
 				t.Errorf("directories reported: %q", dirs)

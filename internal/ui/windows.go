@@ -141,7 +141,7 @@ func (u *UI) drawWindow(t *core.Tab, id string, target rect, f *core.Float) {
 	}
 	pv := u.paneView(id)
 	r := u.animate(p, pv, target)
-	focused := t.Focus == id
+	focused := t.Spot(t.Focus) == id
 	radius, bg := float32(0), u.t.bg
 	if f != nil {
 		radius = 10
@@ -161,20 +161,14 @@ func (u *UI) drawWindow(t *core.Tab, id string, target rect, f *core.Float) {
 			u.drawEditor(p, pv, body, focused)
 			return
 		}
+		if p.Kind == core.WallKind {
+			u.drawWall(t, pv, body, focused)
+			return
+		}
 		if h := u.footer(p, body); h > 0 {
 			body.Max.Y -= h
 		}
-		u.drawTerminal(p, pv, body, focused)
-		if pv.find != nil {
-			status := "none"
-			if n := len(pv.matches); n > 0 {
-				status = fmt.Sprintf("%d of %d", pv.match+1, n)
-			} else if pv.find.text() == "" {
-				status = ""
-			}
-			pv.find.change = func() { u.updateFind(p, pv) }
-			u.drawFind(body, pv.find, status, func(step int) { u.nextMatch(p, pv, step) }, func() { pv.find, u.input = nil, nil })
-		}
+		u.drawTerminalWindow(p, pv, body, focused)
 	})
 	border, width := rgba{}, float32(1)
 	if f != nil {
@@ -192,6 +186,21 @@ func (u *UI) drawWindow(t *core.Tab, id string, target rect, f *core.Float) {
 	}
 }
 
+// drawTerminalWindow draws a terminal with its search.
+func (u *UI) drawTerminalWindow(p *core.Pane, pv *paneView, body rect, focused bool) {
+	u.drawTerminal(p, pv, body, focused)
+	if pv.find != nil {
+		status := "none"
+		if n := len(pv.matches); n > 0 {
+			status = fmt.Sprintf("%d of %d", pv.match+1, n)
+		} else if pv.find.text() == "" {
+			status = ""
+		}
+		pv.find.change = func() { u.updateFind(p, pv) }
+		u.drawFind(body, pv.find, status, func(step int) { u.nextMatch(p, pv, step) }, func() { pv.find, u.input = nil, nil })
+	}
+}
+
 // peek is what a collapsed window has to say in one line.
 func (u *UI) peek(p *core.Pane) string {
 	if p.Agent != nil {
@@ -199,6 +208,9 @@ func (u *UI) peek(p *core.Pane) string {
 			return p.Agent.Activity
 		}
 		return statusText(p.Agent)
+	}
+	if p.Kind == core.WallKind {
+		return count(len(u.core.TabOf(p.ID).Wall.Cams), "window")
 	}
 	if p.Kind != core.Terminal {
 		return ""
@@ -301,7 +313,12 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 			f.Place(core.Rect{X: from.X + dx, Y: from.Y + dy, W: from.W, H: from.H})
 		}
 	}
-	h.menu = func(pointer.Event) { u.focusPane(id); u.windowMenu(p, f != nil) }
+	more := func() { u.focusPane(id); u.windowMenu(p, f != nil) }
+	wall := p.Kind == core.WallKind
+	if wall {
+		more = func() { u.focusPane(id); u.wallMenu(t) }
+	}
+	h.menu = func(pointer.Event) { more() }
 	u.hit(h)
 
 	x := r.Min.X + u.dp(8)
@@ -312,15 +329,26 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 			right -= bs
 			u.iconButton(name+":"+id, k, image.Rect(right, y-bs/2, right+bs, y+bs/2), tip, run)
 		}
-		btn("close", iconClose, "Close  ⌘W", func() { u.closePane(p) })
-		btn("more", iconMore, "More", func() { u.focusPane(id); u.windowMenu(p, f != nil) })
+		if big := u.big(t); wall && big != nil {
+			btn("close", iconClose, "Close this window  ⌘W", func() { u.closePane(big) })
+		} else {
+			btn("close", iconClose, "Close  ⌘W", func() { u.closePane(p) })
+		}
+		btn("more", iconMore, "More", more)
 		if f == nil {
 			btn("fold", iconCollapse, "Collapse  ⌥⌘M", func() { u.collapse(id) })
+		}
+		if wall {
+			btn("add", iconPlus, "New terminal in the wall  ⇧⌘G", u.core.NewCam)
 		}
 	} else if a := p.Agent; a != nil {
 		right = u.agentGauge(a, right-u.dp(5), y)
 	}
 	right -= u.dp(8)
+	if wall {
+		u.drawWallTitle(t, x, right, y, focused)
+		return
+	}
 
 	x = u.stateMark(p, x, y)
 	name := u.core.Label(p)
@@ -358,6 +386,8 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 func (u *UI) stateMark(p *core.Pane, x, y int) int {
 	mid := x + u.dp(4)
 	switch {
+	case p.Kind == core.WallKind:
+		return x
 	case p.Kind == core.Editor:
 		if p.Active < len(p.Files) {
 			if d := u.docs[p.Files[p.Active].Path]; d != nil && d.modified() {
@@ -579,13 +609,17 @@ func (u *UI) divider(i int, d core.Divider) {
 }
 
 func (u *UI) toggleZoom() {
-	if t := u.core.Tab(); t != nil && t.Root.Contains(t.Focus) {
+	if t := u.core.Tab(); t != nil && t.Root.Contains(t.Spot(t.Focus)) {
 		t.Zoom = !t.Zoom
 	}
 }
 
 // closePane closes a window after making sure that nothing of value is lost.
 func (u *UI) closePane(p *core.Pane) {
+	if p.Kind == core.WallKind {
+		u.closeWall(p)
+		return
+	}
 	if p.Kind == core.Editor {
 		for _, f := range p.Files {
 			if d := u.docs[f.Path]; !f.Diff() && u.unsaved(d) {
@@ -635,8 +669,10 @@ func (u *UI) windowMenu(p *core.Pane, floating bool) {
 		items = append(items, menuItem{"Maximize or restore\t⇧⌘↩", func() { u.focusPane(p.ID); u.toggleZoom() }})
 		items = append(items, menuItem{"Float\t⌘G", func() { u.core.Float(p.ID); u.core.Focus(p.ID) }})
 	}
+	if p.Kind == core.Terminal {
+		items = append(items, menuItem{"Put in the wall\t⌘M", func() { u.core.ToWall(p.ID) }})
+	}
 	items = append(items,
-		menuItem{"Keep running in the shelf\t⌘M", func() { u.core.Shelve(p.ID) }},
 		menuItem{"Close\t⌘W", func() { u.closePane(p) }},
 	)
 	u.menu(items)
@@ -794,7 +830,7 @@ func (u *UI) savedTabs() []paletteItem {
 	return list
 }
 
-/* Shelf and status */
+/* Status */
 
 // board shows every agent of every tab, like the bells of a house: always in the
 // same order, so that a place becomes a name. The one that calls says what it
@@ -926,11 +962,6 @@ func (u *UI) drawStatus(r rect) {
 		}})
 		x = c.Max.X + u.dp(5)
 	}
-	for _, id := range t.Shelf {
-		if p := u.core.Panes[id]; p.Agent == nil { // the others are on the board
-			chip(p, u.core.Label(p))
-		}
-	}
 	if p := u.core.Panes[t.Scratch]; p != nil && !slices.Contains(shown(t), p.ID) {
 		chip(p, "scratch  ⌘E")
 	}
@@ -944,10 +975,13 @@ func shown(t *core.Tab) []string {
 	for _, f := range t.Floats {
 		out = append(out, f.Pane)
 	}
+	if t.Wall != nil {
+		out = append(out, t.Wall.Cams...)
+	}
 	return out
 }
 
-// chipPreview shows what a window of the shelf is doing without opening it.
+// chipPreview shows what a hidden window is doing without opening it.
 func (u *UI) chipPreview(p *core.Pane, chip rect) {
 	if p.Kind != core.Terminal || u.overlay != nil {
 		return

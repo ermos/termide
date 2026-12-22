@@ -4,7 +4,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,14 +109,28 @@ func TestTemporaryWindows(t *testing.T) {
 	if !tab.Root.Contains(scratch) || tab.Scratch != "" {
 		t.Fatal("tiling must make it a regular window")
 	}
-	c.Shelve(scratch)
-	c.Shelve(first)
-	if len(tab.Shelf) != 2 || len(tab.Root.Panes()) != 1 {
-		t.Fatalf("shelf %v, tiles %v", tab.Shelf, tab.Root.Panes())
+	c.ToWall(scratch)
+	wall := tab.Wall.Pane
+	if tab.Focus != first || !tab.Root.Contains(wall) {
+		t.Fatalf("focus on %s, tiles %v", tab.Focus, tab.Root.Panes())
 	}
-	c.Unshelve()
-	if tab.Focus != first || tab.float(first) == nil {
-		t.Fatal("the last window put away must come back")
+	c.ToWall(first)
+	if len(tab.Wall.Cams) != 2 || len(tab.Root.Panes()) != 1 || tab.Focus != wall {
+		t.Fatalf("wall %+v, tiles %v", tab.Wall, tab.Root.Panes())
+	}
+	c.Enlarge(first)
+	if tab.Wall.Big != first || tab.Focus != wall {
+		t.Fatal("looking at a window must leave the keyboard to the wall")
+	}
+	c.Focus(first)
+	c.Shrink()
+	if tab.Wall.Big != "" || tab.Focus != wall {
+		t.Fatal("the wall did not come back")
+	}
+	c.Tile(first)
+	c.Close(scratch)
+	if tab.Wall != nil || c.Panes[wall] != nil || tab.Focus != first {
+		t.Fatal("an empty wall must go away")
 	}
 
 	quick := c.Quick("echo hi; false")
@@ -184,7 +197,8 @@ func TestAgentWindows(t *testing.T) {
 		}
 	}
 
-	for range 3 {
+	// Everything goes to the wall, and stays there once finished.
+	for range 2 {
 		if _, err := call(agent.Request{Kind: "run", Command: "sleep 60"}); err != nil {
 			t.Fatal(err)
 		}
@@ -194,14 +208,14 @@ func TestAgentWindows(t *testing.T) {
 	}
 	c.Lock()
 	defer c.Unlock()
-	if len(mine.Root.Panes()) != 5 || !slices.Equal(mine.Shelf, []string{w.ID}) {
-		t.Errorf("tiles %v, shelf %v", mine.Root.Panes(), mine.Shelf)
+	if len(mine.Root.Panes()) != 3 || len(mine.Wall.Cams) != 3 || mine.Wall.Cams[0] != w.ID {
+		t.Errorf("tiles %v, wall %+v", mine.Root.Panes(), mine.Wall)
 	}
 	if c.Tab() == mine || c.Tab().Focus != other || mine.Focus != user {
 		t.Error("an agent must not move the user's focus")
 	}
 	c.Close(me)
-	if c.Panes[w.ID] != nil || len(mine.Root.Panes()) != 4 {
+	if c.Panes[w.ID] != nil || len(mine.Wall.Cams) != 2 {
 		t.Errorf("only finished windows leave with their agent: %v", mine.Panes())
 	}
 }
@@ -213,7 +227,10 @@ func TestRestore(t *testing.T) {
 	first.Resume = "echo resumed"
 	c.Split(Row, "", "").Owner = first.ID
 	c.OpenFile(c.Tab(), File{Path: "/etc/hosts"})
-	c.Shelve(c.Split(Row, "", "").ID)
+	c.ToWall(c.Split(Row, "", "").ID)
+	old := c.Split(Row, "", "").ID // put away by an older version
+	c.detach(c.Tab(), old)
+	c.Tab().Shelf = []string{old}
 	c.Collapse(first.ID)
 	c.Save()
 	c.Unlock()
@@ -224,7 +241,7 @@ func TestRestore(t *testing.T) {
 	}
 	t.Cleanup(d.terms.CloseAll)
 	d.Lock()
-	if !d.restore() || len(d.Tabs) != 1 || len(d.Panes) != 3 || !d.Tab().Root.find(first.ID).Folded {
+	if !d.restore() || len(d.Tabs) != 1 || len(d.Panes) != 5 || len(d.Tab().Wall.Cams) != 2 || !d.Tab().Root.find(first.ID).Folded {
 		t.Fatalf("restored %+v", d.Panes)
 	}
 	d.Unlock()

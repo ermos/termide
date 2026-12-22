@@ -35,8 +35,10 @@ func init() {
 		{"Open a note…", "", (*UI).pickNote},
 		{"Run a command in a temporary window…", "cmd+r", (*UI).openQuick},
 		{"Float or tile the window", "cmd+g", onTab(func(u *UI, _ *core.Tab) { u.core.ToggleFloat() })},
-		{"Send the window to the shelf", "cmd+m", onTab(func(u *UI, t *core.Tab) { u.core.Shelve(t.Focus) })},
-		{"Bring back the last window from the shelf", "cmd+u", onTab(func(u *UI, _ *core.Tab) { u.core.Unshelve() })},
+		{"Put the terminal in the wall", "cmd+m", onTab(func(u *UI, _ *core.Tab) { u.toWall() })},
+		{"Take a terminal out of the wall", "cmd+u", onTab(func(u *UI, _ *core.Tab) { u.outOfWall() })},
+		{"New terminal in the wall", "shift+cmd+g", onTab(func(u *UI, _ *core.Tab) { u.core.NewCam() })},
+		{"Close the finished windows of the wall", "", onTab(func(u *UI, _ *core.Tab) { u.core.ClearWall() })},
 		{"Maximize the window", "shift+cmd+enter", (*UI).toggleZoom},
 		{"Collapse the window", "alt+cmd+m", onTab(func(u *UI, t *core.Tab) { u.collapse(t.Focus) })},
 		{"Collapse the other windows", "", onTab(func(u *UI, t *core.Tab) { u.core.CollapseOthers(t.Focus) })},
@@ -191,12 +193,12 @@ func (u *UI) key(e key.Event) {
 		return
 	}
 	p := u.core.FocusedPane()
-	if p == nil {
+	if p == nil || u.wallKey(u.core.Tab(), p, chord) {
 		return
 	}
-	if p.Kind == core.Editor {
+	if p = u.typist(); p.Kind == core.Editor {
 		u.editorKey(p, chord)
-	} else {
+	} else if p.Kind == core.Terminal {
 		u.terminalKey(p, e, chord)
 	}
 }
@@ -217,7 +219,7 @@ func (u *UI) text(s string, pasted bool) {
 		f.insert(s)
 		return
 	}
-	p := u.core.FocusedPane()
+	p := u.typist()
 	switch {
 	case p == nil:
 	case p.Kind == core.Editor:
@@ -287,6 +289,9 @@ func (u *UI) closeCurrent() {
 		return
 	}
 	u.input = nil
+	if big := u.big(u.core.Tab()); big != nil && p.Kind == core.WallKind {
+		p = big
+	}
 	if p.Kind == core.Editor && len(p.Files) > 0 {
 		u.closeFile(p, p.Active)
 		return
@@ -333,7 +338,11 @@ func (u *UI) askSelection() {
 		u.comment(p)
 		return
 	}
-	if text := u.selected(p); text != "" {
+	text := ""
+	if p.Kind == core.Terminal {
+		text = u.selected(p)
+	}
+	if text != "" {
 		u.askAbout(text)
 	} else {
 		u.say("Select text in a terminal or a file first")

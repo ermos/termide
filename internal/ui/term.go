@@ -53,6 +53,8 @@ type paneView struct {
 	matches  []vt.Pos
 	match    int
 	link     link
+	cam      int // of a wall, the selected window
+	wall     int // and how many columns it has
 }
 
 func (u *UI) paneView(id string) *paneView {
@@ -496,6 +498,9 @@ func (u *UI) openFind() {
 	}
 	if p.Kind == core.Editor {
 		u.editorFind(p)
+		return
+	}
+	if p = u.typist(); p.Kind != core.Terminal {
 		return
 	}
 	pv := u.paneView(p.ID)
