@@ -103,6 +103,7 @@ type UI struct {
 	refreshed  time.Time
 	root       string
 	Fullscreen bool
+	Still      bool // the user prefers less motion
 }
 
 // New prepares the interface of a core that is not started yet.
@@ -362,7 +363,7 @@ func dist(a, b image.Point) int {
 func (u *UI) draw() {
 	t := u.t
 	u.fill(rect{Max: u.size}, t.bg)
-	bar, status := u.dp(barHeight), u.dp(28)
+	bar, status := u.dp(barHeight), u.dp(32)
 	side := 0
 	if u.sidebar {
 		side = min(u.dp(268), u.size.X/2)

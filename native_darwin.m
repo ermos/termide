@@ -85,6 +85,8 @@ void setupWindow(CFTypeRef viewRef) {
 	showButtons();
 }
 
+int reduceMotion(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
+
 void setBadge(int count) {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		[[NSApp dockTile] setBadgeLabel:count > 0 ? [NSString stringWithFormat:@"%d", count] : @""];

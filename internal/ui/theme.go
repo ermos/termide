@@ -28,33 +28,33 @@ type theme struct {
 	keyword, str, comment, number, fn, typ, tag rgba
 }
 
-// The interface is monochrome: a color always means that something concerns the
-// user, such as an agent that waits or a command that failed. The focused
-// window has the surface of term, the others that of bg.
+// The colors are those of a butler's pantry: the green baize of its door, ivory,
+// and the brass of the bells. Brass only means that an agent calls the user. The
+// focused window has the surface of term, the others that of bg.
 var dark = &theme{
-	bg: hex(0x1a1b1d), term: hex(0x212226), panel: hex(0x27282c), raised: hex(0x303136), hover: hex(0x3a3b41), border: hex(0x313237),
-	text: hex(0xe3e3e1), dim: hex(0xa3a4a8), faint: hex(0x7f8086),
-	accent: hex(0xe3e3e1), onAccent: hex(0x1a1b1d),
-	attention: hex(0xe8a94f), failed: hex(0xe8695f), done: hex(0x7ba9e0), added: hex(0x86bd8f), mod: hex(0xdcb26a),
-	selection: rgba{R: 0x7b, G: 0xa9, B: 0xe0, A: 0x26},
+	bg: hex(0x1a211e), term: hex(0x212a26), panel: hex(0x28322d), raised: hex(0x313d37), hover: hex(0x3c4a43), border: hex(0x303b36),
+	text: hex(0xece8dc), dim: hex(0xb0b5aa), faint: hex(0x8c958c),
+	accent: hex(0xece8dc), onAccent: hex(0x1a211e),
+	attention: hex(0xe0ad4f), failed: hex(0xe8786c), done: hex(0x8db8dc), added: hex(0x8fc48a), mod: hex(0xd3b98a),
+	selection: rgba{R: 0xec, G: 0xe8, B: 0xdc, A: 0x1a},
 	ansi: [16]rgba{
-		hex(0x3a3b41), hex(0xe8695f), hex(0x86bd8f), hex(0xdcb26a), hex(0x7ba9e0), hex(0xc095d0), hex(0x6fbfb6), hex(0xcbcbc9),
-		hex(0x7f8086), hex(0xfa8a80), hex(0xa4d6ac), hex(0xf0cc8a), hex(0x9dc3f0), hex(0xd8b2e6), hex(0x93d9d1), hex(0xf5f5f3),
+		hex(0x3c4a43), hex(0xe8786c), hex(0x8fc48a), hex(0xdcc07c), hex(0x8db8dc), hex(0xc9a0cf), hex(0x7cc4b8), hex(0xd3d0c5),
+		hex(0x8c958c), hex(0xf79a8f), hex(0xadd9a8), hex(0xf0d99c), hex(0xafd0ec), hex(0xdfbde4), hex(0x9fddd2), hex(0xfaf7ee),
 	},
-	keyword: hex(0xc095d0), str: hex(0x9cc9a3), comment: hex(0x7f8086), number: hex(0xdcb26a), fn: hex(0x7ba9e0), typ: hex(0x6fbfb6), tag: hex(0xe8695f),
+	keyword: hex(0xc9a0cf), str: hex(0x9fcb9a), comment: hex(0x8c958c), number: hex(0xdcc07c), fn: hex(0x8db8dc), typ: hex(0x7cc4b8), tag: hex(0xe8786c),
 }
 
 var light = &theme{
-	bg: hex(0xeeeff1), term: hex(0xffffff), panel: hex(0xffffff), raised: hex(0xe3e4e7), hover: hex(0xd8d9dd), border: hex(0xd5d6da),
-	text: hex(0x232428), dim: hex(0x55565c), faint: hex(0x6d6e75),
-	accent: hex(0x232428), onAccent: hex(0xffffff),
-	attention: hex(0x9c5700), failed: hex(0xbf342b), done: hex(0x2162a8), added: hex(0x2b7540), mod: hex(0x85600a),
-	selection: rgba{R: 0x21, G: 0x62, B: 0xa8, A: 0x26},
+	bg: hex(0xe6ebe7), term: hex(0xfbfcfb), panel: hex(0xffffff), raised: hex(0xd9e0db), hover: hex(0xccd6cf), border: hex(0xcbd4ce),
+	text: hex(0x1e2a25), dim: hex(0x4a5851), faint: hex(0x5f6d66),
+	accent: hex(0x1f3d32), onAccent: hex(0xffffff),
+	attention: hex(0x8f5f00), failed: hex(0xb8382e), done: hex(0x24639c), added: hex(0x2b7337), mod: hex(0x7a6120),
+	selection: rgba{R: 0x1f, G: 0x3d, B: 0x32, A: 0x20},
 	ansi: [16]rgba{
-		hex(0x232428), hex(0xbf342b), hex(0x2b7540), hex(0x85600a), hex(0x2162a8), hex(0x863f99), hex(0x0f766c), hex(0x8d8e94),
-		hex(0x5e5f66), hex(0xd4473c), hex(0x378c50), hex(0x9f7100), hex(0x2f7ac6), hex(0x9f54b3), hex(0x148a7e), hex(0x55565c),
+		hex(0x1e2a25), hex(0xb8382e), hex(0x2b7337), hex(0x7f6200), hex(0x24639c), hex(0x83459a), hex(0x0f7266), hex(0x87938c),
+		hex(0x5f6d66), hex(0xcf4a3f), hex(0x378a45), hex(0x977400), hex(0x327bbb), hex(0x9a59b0), hex(0x14877a), hex(0x4a5851),
 	},
-	keyword: hex(0x863f99), str: hex(0x2b7540), comment: hex(0x6d6e75), number: hex(0x85600a), fn: hex(0x2162a8), typ: hex(0x0f766c), tag: hex(0xbf342b),
+	keyword: hex(0x83459a), str: hex(0x2b7337), comment: hex(0x5f6d66), number: hex(0x7f6200), fn: hex(0x24639c), typ: hex(0x0f7266), tag: hex(0xb8382e),
 }
 
 // color resolves a terminal color, def being the default one.

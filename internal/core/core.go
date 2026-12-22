@@ -265,7 +265,7 @@ func (c *Core) Label(p *Pane) string {
 	case p.Agent != nil && p.Title != "":
 		return p.Title
 	case p.CWD == c.Home:
-		return "~"
+		return "Home"
 	}
 	return filepath.Base(p.CWD)
 }

@@ -53,6 +53,8 @@ Type `claude` in any terminal: Termide follows it without any setup.
   instead of hidden shells. See below.
 - **Status**: working, needs you, done or failed, with the current tool and the
   context usage. Notifications and a Dock badge when Termide is in the background.
+- **Bells**: the bar at the bottom lists the agents of every tab. A bell rings on the
+  one that needs you, next to what it asks. Click it, or press ⌘J.
 - **Permissions**: allow or deny a request from the sidebar or the window,
   whichever tab the agent is in. Answering in the terminal still works.
 - **Isolated work**: start an agent on its own branch and git worktree, or
