@@ -30,6 +30,12 @@ func (b *Buffer) ContinueList() {
 		b.replace(Pos{from.Line, 0}, Pos{from.Line, len(b.Lines[from.Line])}, "")
 		return
 	}
+	b.Insert("\n" + b.NextMark(from.Line))
+}
+
+// NextMark is what the item after the one of a line starts with.
+func (b *Buffer) NextMark(line int) string {
+	m := item.FindStringSubmatch(string(b.Lines[line]))
 	next := m[1]
 	if m[2] != "" {
 		mark := m[2]
@@ -41,7 +47,7 @@ func (b *Buffer) ContinueList() {
 			next += "[ ] "
 		}
 	}
-	b.Insert("\n" + next)
+	return next
 }
 
 // IndentItem moves the item of a list under the previous one. It returns false

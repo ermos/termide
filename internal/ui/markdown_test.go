@@ -320,9 +320,11 @@ func TestNotes(t *testing.T) {
 	if err := d.core.OnNote(path); err != nil || d.doc(path).modified() {
 		t.Error("the text of the agent does not show", err)
 	}
-	m := &d.doc(path).md
+	m := &d.doc(path).page
 	d.wait("the done task to be struck", func() bool {
-		return slices.ContainsFunc(m.items, func(it mdItem) bool { return it.strike && strings.Contains(it.text, "then") })
+		return slices.ContainsFunc(m.laid, func(r pageRow) bool {
+			return r.box != nil && slices.ContainsFunc(r.box.items, func(it mdItem) bool { return it.strike && strings.Contains(it.text, "then") })
+		})
 	})
 	d.settle()
 	d.shot("17-done")

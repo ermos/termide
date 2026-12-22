@@ -26,6 +26,7 @@ const (
 	mdPreview mdView = iota
 	mdSplit
 	mdEdit
+	mdPage // written as it looks
 )
 
 const maxPreview = 1 << 20 // bytes
@@ -116,7 +117,9 @@ func (u *UI) cycleMarkdown() {
 		u.say("This is not a Markdown file")
 		return
 	}
-	d.view = (d.view + 1) % 3
+	if d.view = (d.view + 1) % 4; d.view == mdPage && isMermaid(d.path) {
+		d.view = mdPreview
+	}
 	d.follow = d.view != mdPreview
 }
 
@@ -126,7 +129,11 @@ func (u *UI) viewChoices(p *core.Pane, x, right, y int) int {
 	if d == nil {
 		return x
 	}
-	names := []string{"Preview", "Split", "Edit"}
+	names := []string{"Page", "Preview", "Split", "Edit"}
+	views := []mdView{mdPage, mdPreview, mdSplit, mdEdit}
+	if isMermaid(d.path) {
+		names, views = names[1:], views[1:]
+	}
 	w := 0
 	for _, n := range names {
 		w += u.buttonWidth(n)
@@ -135,9 +142,10 @@ func (u *UI) viewChoices(p *core.Pane, x, right, y int) int {
 		return x
 	}
 	for i, n := range names {
-		x = u.choice("view-"+strings.ToLower(n)+":"+p.ID, x, y, n, d.view == mdView(i), func() {
+		x = u.choice("view-"+strings.ToLower(n)+":"+p.ID, x, y, n, d.view == views[i], func() {
 			u.focusPane(p.ID)
-			d.view = mdView(i)
+			d.view = views[i]
+			d.follow = d.view != mdPreview
 		})
 	}
 	return x + u.dp(8)
@@ -158,7 +166,7 @@ func (u *UI) newMarkdown() {
 			return
 		}
 		u.openFile(path, 0)
-		u.doc(path).view = mdSplit
+		u.doc(path).view = mdPage
 	})
 }
 
@@ -169,6 +177,13 @@ func (u *UI) markdownKey(chord string) bool {
 	d := u.markdown(u.core.FocusedPane())
 	if d == nil || d.view == mdPreview || u.input != nil {
 		return false
+	}
+	if u.hasPage(d) {
+		style := map[string]string{"cmd+b": "Bold", "cmd+i": "Italic", "cmd+k": "Link"}[chord]
+		if style != "" {
+			u.pageStyle(d, style)
+		}
+		return style != ""
 	}
 	switch chord {
 	case "cmd+b":
@@ -237,6 +252,10 @@ func (u *UI) drawMarkdown(p *core.Pane, d *doc, r rect, focused bool) {
 		}
 	}
 	u.parseMarkdown(d)
+	if u.hasPage(d) {
+		u.drawPage(p, d, r, focused)
+		return
+	}
 	u.layoutMarkdown(d, right.Dx())
 	limit := max(0, m.h-right.Dy())
 	if d.view == mdPreview {
@@ -475,6 +494,14 @@ func (u *UI) followMarkdown(d *doc, link string) {
 		openExternal(link)
 	case target.Scheme != "":
 		u.say("This link is not a web address: " + link)
+	case target.Path == "" && u.hasPage(d):
+		for _, r := range d.page.laid {
+			if r.Kind == markdown.RowHeading && markdown.Slug(markdown.Shown(d.content(r.Row))) == target.Fragment {
+				d.page.y = r.y
+				return
+			}
+		}
+		u.say("There is no heading for " + link)
 	case target.Path == "":
 		for i, b := range d.md.blocks {
 			if b.Kind == markdown.Heading && markdown.Slug(markdown.Plain(b.Text)) == target.Fragment {

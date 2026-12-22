@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ermos/termide/internal/core"
+	"github.com/ermos/termide/internal/markdown"
 	"github.com/ermos/termide/internal/pasteboard"
 	"github.com/ermos/termide/internal/shell"
 )
@@ -80,7 +81,12 @@ func (u *UI) pasteImages() bool {
 				for i, path := range paths {
 					links[i] = u.imageLink(d.path, path)
 				}
-				d.buf.Insert(strings.Join(links, "\n"))
+				text := strings.Join(links, "\n")
+				if u.hasPage(d) && d.outline()[d.rowAt(d.buf.Cur.Line)].Kind == markdown.RowBlank {
+					d.buf.OpenLine()
+					text += "\n\n" // the image shows once the cursor leaves it
+				}
+				d.buf.Insert(text)
 				d.follow = true
 			default:
 				d.buf.Insert(paths[0])

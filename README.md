@@ -74,9 +74,25 @@ It follows the file, so you can read a plan while an agent writes it.
 
 | Keys | Action |
 | --- | --- |
-| ⇧⌘V | Preview, source and preview side by side, source. The title of the window has them too |
+| ⇧⌘V | Preview, source and preview side by side, source, page. The title of the window has them too |
 | ⌘B, ⌘I, ⌘K | Bold, italic, link, while writing |
 | ↩, ⇥ | Continue a list or a quote, move an item under the previous one |
+
+**Page** is for writing without seeing the Markdown, as in Notion. The file stays plain
+Markdown, and only what you change in it is written again.
+
+| In a page | Action |
+| --- | --- |
+| `/` | Add a heading, a list, a task, a callout, code, a table, a diagram… |
+| `# `, `- `, `[] `, `1. `, `> `, ` ``` `, `---` | The same by typing |
+| Select text | Bold, italic, strike, code, link |
+| ⋮⋮ on the left of a block | Drag to move it with what is under it, click to turn it into something else, copy or delete it |
+| ⌥↑, ⌥↓ | Move the block |
+| ⇥, ⇧⇥ | Move an item under the previous one, and back |
+| ⇧↩ | Break the line in the same block |
+| ⌘ click | Open a link |
+
+Tables, images and diagrams show their source while the cursor is in them.
 
 Side by side, both scroll together. Double click the preview to edit that place, and
 click a task to tick it, which saves the file unless it has other changes. Pasting an
@@ -100,7 +116,7 @@ opens as an image. Removing the link leaves the image in the folder.
 
 ## Notes
 
-⌘N opens your notes on the right of any tab, ready to type, with their preview. They are Markdown
+⌘N opens your notes on the right of any tab, ready to type, as a page. They are Markdown
 files in `~/.termide/notes`, saved as you type. "New note" and "Open a note" are in the
 command palette.
 
