@@ -245,7 +245,7 @@ func (u *UI) toWall() {
 func (u *UI) outOfWall() {
 	t := u.core.Tab()
 	if t == nil || t.Wall == nil {
-		u.say("There is no wall in this tab. ⌘M starts one")
+		u.say("There is no wall in this tab. Start one with " + u.how("cmd+m"))
 		return
 	}
 	id := t.Wall.Big

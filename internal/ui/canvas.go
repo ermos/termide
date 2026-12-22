@@ -295,6 +295,7 @@ const (
 	iconSaved
 	iconSidebar
 	iconBack
+	iconSettings
 )
 
 func (u *UI) icon(k icon, r rect, c rgba) {
@@ -325,6 +326,12 @@ func (u *UI) icon(k icon, r rect, c rgba) {
 	case iconSidebar:
 		u.stroke(c, 1.2, pt(-1.5, -1.2), pt(1.5, -1.2), pt(1.5, 1.2), pt(-1.5, 1.2), pt(-1.5, -1.2))
 		u.stroke(c, 1.2, pt(-0.5, -1.2), pt(-0.5, 1.2))
+	case iconSettings:
+		for i, knob := range []float32{0.6, -0.6} {
+			dy := float32(i)*1.6 - 0.8
+			u.stroke(c, 1.2, pt(-1.5, dy), pt(1.5, dy))
+			u.dot(m.X+int(knob*s), m.Y+int(dy*s), 4.4, c)
+		}
 	case iconSaved:
 		u.stroke(c, 1.2, pt(-0.8, -1.2), pt(0.8, -1.2), pt(0.8, 1.1), pt(0, 0.4), pt(-0.8, 1.1), pt(-0.8, -1.2))
 	case iconChevronDown:

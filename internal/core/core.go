@@ -183,6 +183,7 @@ type Core struct {
 	Focused   bool
 	LastAgent string
 
+	fg, bg    [3]uint8 // of terminals
 	dataDir   string
 	socket    string
 	shell     *shell.Integration
@@ -348,10 +349,9 @@ func (c *Core) startWith(p *Pane, input, history string) {
 	maps.Copy(vars, c.projectEnv(p.CWD))
 	maps.Copy(vars, map[string]string{agent.EnvSocket: c.socket, agent.EnvPane: p.ID, "PWD": p.CWD})
 	argv, env := c.shell.Command(c.Config.Shell, os.Environ(), vars)
-	fg, bg := c.Config.TerminalColors()
 	s, err := c.terms.Start(term.Options{
 		ID: p.ID, Argv: argv, Env: env, CWD: p.CWD, Cols: 100, Rows: 30,
-		Scrollback: c.Config.Scrollback, Input: input, FG: fg, BG: bg, History: history,
+		Scrollback: c.Config.Scrollback, Input: input, FG: c.fg, BG: c.bg, History: history,
 	})
 	if err != nil {
 		p.Exited, p.ExitCode = true, -1
@@ -1117,7 +1117,7 @@ func (c *Core) callbacks() term.Callbacks {
 			})
 		},
 		Bell:      func(id string) { go c.tracker.Signal(id, "Needs your attention") },
-		Notify:    func(id, msg string) { go c.tracker.Signal(id, msg); go c.Alert("Termide", msg) },
+		Notify:    func(id, msg string) { go c.tracker.Signal(id, msg); go c.Notify("Termide", msg) },
 		Clipboard: func(data []byte) { go c.Clipboard(slices.Clone(data)) },
 		Command: func(id string, _ bool) {
 			later(id, c.commandChanged)
@@ -1229,7 +1229,7 @@ func (c *Core) agentsChanged(list []agent.Agent) {
 	c.statuses = statuses
 	c.Attention(waiting, len(alerts) > 0)
 	for _, al := range alerts {
-		go c.Alert(al.title, al.body)
+		go c.Notify(al.title, al.body)
 	}
 	c.updateRoot()
 	c.OnActivity()
@@ -1424,14 +1424,41 @@ func (c *Core) ReloadConfig() error {
 		return err
 	}
 	c.Config = cfg
-	c.SetTheme(cfg.Theme)
 	return nil
 }
 
-// SetTheme changes the theme until the next start.
-func (c *Core) SetTheme(name string) {
-	c.Config.Theme = name
-	fg, bg := c.Config.TerminalColors()
+// Notify alerts the user, unless they turned that off. It takes the lock.
+func (c *Core) Notify(title, body string) {
+	c.Lock()
+	on := c.Config.Notifications
+	c.Unlock()
+	if on {
+		c.Alert(title, body)
+	}
+}
+
+// Configure changes the settings and their file. The font size of the moment stays,
+// unless it is what changes.
+func (c *Core) Configure(change func(*config.Config)) error {
+	cfg, err := c.Store.Load(c.Home)
+	if err != nil {
+		return err
+	}
+	size := cfg.FontSize
+	change(&cfg)
+	if err := c.Store.Save(cfg); err != nil {
+		return err
+	}
+	if cfg.FontSize == size {
+		cfg.FontSize = c.Config.FontSize
+	}
+	c.Config = cfg
+	return nil
+}
+
+// SetColors gives terminals the colors they tell programs about.
+func (c *Core) SetColors(fg, bg [3]uint8) {
+	c.fg, c.bg = fg, bg
 	for _, p := range c.Panes {
 		if p.Screen != nil {
 			p.Screen.SetColors(fg, bg)

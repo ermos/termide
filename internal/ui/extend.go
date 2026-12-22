@@ -27,14 +27,17 @@ func (u *UI) extra() []paletteItem {
 	var out []paletteItem
 	if p := u.project; p != nil {
 		if len(p.Start) > 0 {
-			out = append(out, paletteItem{title: "Start the project", keys: "", detail: filepath.Base(p.Dir), run: func(u *UI) { u.startProject(p) }})
+			out = append(out, paletteItem{id: "project/start", title: "Start the project", detail: filepath.Base(p.Dir), run: func(u *UI) { u.startProject(p) }})
 		}
 		for _, k := range p.Commands {
-			out = append(out, paletteItem{title: k.Name, keys: k.Key, detail: filepath.Base(p.Dir), run: func(u *UI) { u.runNamed(k) }})
+			out = append(out, paletteItem{id: "project/" + slug(k.Name), title: k.Name, def: k.Key, detail: filepath.Base(p.Dir), run: func(u *UI) { u.runNamed(k) }})
 		}
 	}
 	for _, k := range u.plugins.Commands() {
-		out = append(out, paletteItem{title: k.Name, keys: k.Keys, detail: k.Plugin, run: func(*UI) { k.Run() }})
+		out = append(out, paletteItem{id: k.Plugin + "/" + slug(k.Name), title: k.Name, def: k.Keys, detail: k.Plugin, run: func(*UI) { k.Run() }})
+	}
+	for i := range out {
+		out[i].keys = u.bound(out[i].id, out[i].def)
 	}
 	return out
 }
@@ -166,22 +169,6 @@ func (u *UI) startPlugins() {
 	}
 }
 
-func (u *UI) openPlugins() {
-	p := &palette{input: newField("Open a plugin")}
-	for _, g := range u.plugins.Plugins {
-		detail := count(len(slices.DeleteFunc(u.plugins.Commands(), func(k plugin.Command) bool { return k.Plugin != g.Name })), "command")
-		if g.Err != nil {
-			detail, _, _ = strings.Cut(g.Err.Error(), "\n")
-			detail = u.cut(detail, 12, sans, u.dp(340))
-		}
-		p.all = append(p.all, paletteItem{title: g.Name, detail: detail, run: func(u *UI) { u.openFile(g.Path, 0) }})
-	}
-	p.all = append(p.all, paletteItem{title: "New plugin…", run: (*UI).newPlugin})
-	p.input.change = p.filter
-	p.filter()
-	u.toggle(p)
-}
-
 func (u *UI) newPlugin() {
 	u.ask("Name of the plugin", "", func(s string) {
 		s = strings.TrimSuffix(strings.TrimSpace(s), ".lua")
@@ -206,7 +193,7 @@ func (u *UI) newPlugin() {
 type pluginHost struct{ u *UI }
 
 func (h pluginHost) Say(s string)    { h.u.say(s) }
-func (h pluginHost) Notify(s string) { go h.u.core.Alert("Termide", s) }
+func (h pluginHost) Notify(s string) { go h.u.core.Notify("Termide", s) }
 func (h pluginHost) Copy(s string)   { h.u.copied = s; h.u.redraw() }
 func (h pluginHost) Root() string    { return h.u.core.Root }
 

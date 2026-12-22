@@ -76,6 +76,7 @@ type Plugin struct {
 	state      *lua.LState
 	m          *Manager
 	closed     bool
+	Off        bool // turned off by the user
 }
 
 // Manager holds the plugins of a folder.
@@ -84,6 +85,7 @@ type Manager struct {
 	host    Host
 	dir     string
 	print   string // of the files that are loaded
+	off     []string
 }
 
 // New prepares the plugins of a folder. Refresh loads them.
@@ -109,10 +111,22 @@ func (m *Manager) Refresh(fingerprint string) {
 	}
 }
 
+// TurnOff sets the plugins that must not run, by name.
+func (m *Manager) TurnOff(names []string) {
+	if !slices.Equal(names, m.off) {
+		m.off = slices.Clone(names)
+		if m.print != "" {
+			m.load()
+		}
+	}
+}
+
 func (m *Manager) load() {
 	for _, p := range m.Plugins {
 		p.closed = true
-		p.state.Close()
+		if p.state != nil {
+			p.state.Close()
+		}
 	}
 	m.Plugins = nil
 	list, _ := filepath.Glob(filepath.Join(m.dir, "*.lua"))
@@ -123,7 +137,9 @@ func (m *Manager) load() {
 		}
 		p := &Plugin{Name: strings.TrimSuffix(filepath.Base(path), ".lua"), Path: path, m: m}
 		m.Plugins = append(m.Plugins, p)
-		p.start()
+		if p.Off = slices.Contains(m.off, p.Name); !p.Off {
+			p.start()
+		}
 	}
 }
 

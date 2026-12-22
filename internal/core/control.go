@@ -32,7 +32,7 @@ func (c *Core) handleRequest(r agent.Request) (agent.Response, error) {
 	}
 	switch r.Kind {
 	case "notify":
-		go c.Alert("Termide", r.Message)
+		go c.Notify("Termide", r.Message)
 	case "open":
 		return c.controlOpen(caller, r)
 	case "run":

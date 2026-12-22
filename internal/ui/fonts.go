@@ -194,6 +194,25 @@ func (f *fonts) useFamily(family string) error {
 	return nil
 }
 
+// installedFonts lists the usual fonts of terminals found on this machine.
+func installedFonts() []string {
+	out := []string{"Menlo"}
+	fm := (&fonts{}).scan()
+	if fm == nil {
+		return out
+	}
+	for _, name := range []string{
+		"Monaco", "SF Mono", "Andale Mono", "Courier New", "PT Mono", "JetBrains Mono", "JetBrainsMono Nerd Font", "Fira Code", "FiraCode Nerd Font",
+		"Hack", "Hack Nerd Font", "MesloLGS NF", "MesloLGS Nerd Font", "Iosevka", "Source Code Pro", "Cascadia Code", "IBM Plex Mono", "Geist Mono",
+		"Roboto Mono", "Ubuntu Mono", "DejaVu Sans Mono", "Inconsolata", "Victor Mono", "Commit Mono", "Monaspace Neon", "Berkeley Mono", "Input Mono",
+	} {
+		if _, ok := fm.FindSystemFont(name); ok {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 func has(fc *font.Face, r rune) bool {
 	if fc == nil {
 		return false

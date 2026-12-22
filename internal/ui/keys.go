@@ -2,9 +2,11 @@ package ui
 
 import (
 	"strings"
+	"unicode"
 
 	"gioui.org/io/key"
 
+	"github.com/ermos/termide/internal/config"
 	"github.com/ermos/termide/internal/core"
 	"github.com/ermos/termide/internal/git"
 )
@@ -14,6 +16,9 @@ type command struct {
 	keys  string // modifiers in the order ctrl alt shift cmd, then the key
 	run   func(u *UI)
 }
+
+// id names the command in the settings.
+func (c *command) id() string { return slug(c.title) }
 
 var commands []command
 
@@ -108,13 +113,87 @@ func init() {
 		}},
 		{"Toggle full screen", "ctrl+cmd+f", func(u *UI) { u.win.ToggleFullscreen() }},
 		{"Switch between the dark and light themes", "", (*UI).switchTheme},
-		{"Open settings (config.json)", "cmd+,", func(u *UI) { u.openFile(u.core.Store.Path(), 0) }},
+		{"Settings…", "cmd+,", func(u *UI) { u.openSettings("Appearance") }},
+		{"Keyboard shortcuts…", "", func(u *UI) { u.openSettings("Shortcuts") }},
+		{"Open the settings file (config.json)", "", func(u *UI) { u.openFile(u.core.Store.Path(), 0) }},
 		{"Project settings (.termide.yaml)", "", (*UI).projectSettings},
-		{"Plugins…", "", (*UI).openPlugins},
+		{"Plugins…", "", func(u *UI) { u.openSettings("Plugins") }},
 		{"New plugin…", "", (*UI).newPlugin},
 		{"Remove this worktree…", "", (*UI).removeWorktree},
 		{"Quit", "cmd+q", (*UI).Quit},
 	}
+}
+
+// slug makes a name from a title: "New agent…" is new-agent.
+func slug(title string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(title), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), "-")
+}
+
+// bound returns the shortcut of a command, that of the user first.
+func (u *UI) bound(id, def string) string {
+	if k, ok := u.core.Config.Keys[id]; ok {
+		return k
+	}
+	return def
+}
+
+// commandFor finds the command of Termide that a shortcut runs.
+func (u *UI) commandFor(chord string) *command {
+	var found *command
+	for i := range commands {
+		c := &commands[i]
+		k, own := u.core.Config.Keys[c.id()]
+		if own && k == chord && chord != "" {
+			return c
+		}
+		if !own && c.keys == chord && chord != "" && found == nil {
+			found = c
+		}
+	}
+	return found
+}
+
+// alias gives other ways to type some shortcuts, which depend on the keyboard.
+var alias = map[string]string{"shift+cmd++": "cmd+=", "shift+cmd+=": "cmd+=", "cmd++": "cmd+=", "cmd+à": "cmd+0", "shift+cmd+]": "ctrl+tab", "shift+cmd+[": "ctrl+shift+tab"}
+
+// keysNow returns what a command answers to now, from its first shortcut.
+func (u *UI) keysNow(def string) string {
+	for _, c := range commands {
+		if c.keys == def {
+			return pretty(u.bound(c.id(), def))
+		}
+	}
+	return pretty(def)
+}
+
+// how tells in a sentence what to press for a command, from its first shortcut.
+func (u *UI) how(def string) string {
+	if k := u.keysNow(def); k != "" {
+		return k
+	}
+	for _, c := range commands {
+		if c.keys == def {
+			return "“" + c.title + "” in the command palette"
+		}
+	}
+	return ""
+}
+
+// relabel updates the shortcut that ends a label, after sep.
+func (u *UI) relabel(s, sep string) string {
+	i := strings.LastIndex(s, sep)
+	if i < 0 || len(u.core.Config.Keys) == 0 {
+		return s
+	}
+	for _, c := range commands {
+		if c.keys != "" && pretty(c.keys) == s[i+len(sep):] {
+			if k := pretty(u.bound(c.id(), c.keys)); k != "" {
+				return s[:i+len(sep)] + k
+			}
+			return s[:i]
+		}
+	}
+	return s
 }
 
 var keyWords = map[key.Name]string{
@@ -165,21 +244,20 @@ func (u *UI) key(e key.Event) {
 		u.overlayKey(chord)
 		return
 	}
-	alias := map[string]string{"shift+cmd++": "cmd+=", "shift+cmd+=": "cmd+=", "cmd++": "cmd+=", "cmd+à": "cmd+0", "shift+cmd+]": "ctrl+tab", "shift+cmd+[": "ctrl+shift+tab"}
-	name := chord
-	if a, ok := alias[chord]; ok {
-		name = a
-	}
 	if u.markdownKey(chord) {
 		return
 	}
-	for i := range commands {
-		if c := &commands[i]; c.keys == name && c.keys != "" {
-			c.run(u)
-			return
-		}
+	c := u.commandFor(chord)
+	if c == nil && u.extraKey(chord) {
+		return
 	}
-	if u.extraKey(chord) {
+	if c == nil {
+		c = u.commandFor(alias[chord])
+	}
+	if c != nil {
+		if c.run(u); u.overlay != nil {
+			u.openedBy = c.id()
+		}
 		return
 	}
 	if rest, ok := strings.CutPrefix(chord, "cmd+"); ok {
@@ -276,17 +354,10 @@ func (u *UI) fontSize(step int) {
 
 func (u *UI) switchTheme() {
 	next := "light"
-	if u.core.Config.Theme == "light" {
+	if u.t.light() {
 		next = "dark"
 	}
-	u.core.SetTheme(next)
-	if u.t = dark; next == "light" {
-		u.t = light
-	}
-	for _, d := range u.docs {
-		d.colored = -1
-	}
-	clear(u.diffs)
+	u.configure(func(c *config.Config) { c.Theme = next })
 }
 
 func (u *UI) closeCurrent() {
