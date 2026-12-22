@@ -45,6 +45,10 @@ func (c *Core) handleRequest(r agent.Request) (agent.Response, error) {
 			}
 		}
 		return out, nil
+	case "notes":
+		return c.listNotes()
+	case "read_note", "write_note":
+		return c.controlNote(r)
 	case "read", "wait":
 		p, err := c.visible(caller, r.Window)
 		if err != nil {

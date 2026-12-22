@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/ermos/termide/internal/core"
 	"github.com/ermos/termide/internal/files"
 )
 
@@ -26,7 +28,7 @@ func (u *UI) notePath(name string) (string, error) {
 }
 
 func (u *UI) toggleNotes() {
-	path, err := u.notePath("Notes.md")
+	path, err := u.notePath(core.FirstNote)
 	if err != nil {
 		u.say(err.Error())
 		return
@@ -128,6 +130,28 @@ func (u *UI) saveNote(d *doc) {
 		return
 	}
 	d.disk, d.saved = disk, d.buf.Version
+}
+
+// syncNote makes an open note and its file the same, around what an agent does.
+func (u *UI) syncNote(path string) error {
+	d := u.docs[path]
+	if d == nil || !d.loaded {
+		return nil
+	}
+	if d.conflict {
+		return errors.New("the user has to settle a conflict in this note first")
+	}
+	if d.modified() {
+		if u.saveNote(d); d.modified() {
+			return errors.New("what the user typed in this note cannot be saved")
+		}
+		return nil
+	}
+	f, err := files.Read(path)
+	if err == nil && f.Version != d.disk {
+		d.load(f, nil)
+	}
+	return err
 }
 
 // unsaved tells whether closing a file would lose something. Notes are saved

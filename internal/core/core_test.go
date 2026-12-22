@@ -284,3 +284,39 @@ func TestSavedTab(t *testing.T) {
 		t.Error("forgetting must delete the text")
 	}
 }
+
+func TestAgentNotes(t *testing.T) {
+	c := newCore(t)
+	c.Lock()
+	me := c.OpenTab(c.Home, "").ID
+	c.Unlock()
+	call := func(kind, name, text, old string) (string, error) {
+		res, err := c.handleRequest(agent.Request{Pane: me, Kind: kind, Path: name, Text: text, Old: old})
+		if err != nil || len(res.Notes) == 0 {
+			return "", err
+		}
+		return res.Notes[0].Text, nil
+	}
+	for _, w := range [][2]string{{"- [ ] one", ""}, {"- [ ] two\n", ""}, {"- [x] one", "- [ ] one"}} {
+		if _, err := call("write_note", "", w[0], w[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := call("read_note", "Notes", "", ""); err != nil || got != "- [x] one\n- [ ] two\n" {
+		t.Errorf("%v %q", err, got)
+	}
+	if err := os.Symlink(filepath.Join(c.Home, ".zshrc"), filepath.Join(c.Store.NotesDir(), "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range [][4]string{
+		{"read_note", "../config.json"}, {"read_note", "link"}, {"read_note", "missing"},
+		{"write_note", "../../x", "text"}, {"write_note", "", "x", "- ["}, {"write_note", "", " "},
+	} {
+		if _, err := call(r[0], r[1], r[2], r[3]); err == nil {
+			t.Errorf("%q accepted", r)
+		}
+	}
+	if res, err := c.handleRequest(agent.Request{Pane: me, Kind: "notes"}); err != nil || len(res.Notes) != 1 || res.Notes[0].Name != FirstNote {
+		t.Errorf("%v %+v", err, res)
+	}
+}

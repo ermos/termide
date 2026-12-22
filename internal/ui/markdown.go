@@ -79,6 +79,7 @@ type mdItem struct {
 	c       rgba
 	link    string
 	strike  bool
+	reach   int // of the stroke on the left
 	code    []rune
 	spans   []span
 	line    int             // of a task
@@ -87,9 +88,7 @@ type mdItem struct {
 	diagram *diagram
 }
 
-func isMarkdown(path string) bool {
-	return slices.Contains([]string{".md", ".markdown", ".mdx", ".mdown", ".mmd", ".mermaid"}, strings.ToLower(filepath.Ext(path)))
-}
+func isMarkdown(path string) bool { return markdown.Is(path) }
 
 /* Modes */
 
@@ -419,7 +418,7 @@ func (u *UI) drawItem(p *core.Pane, it *mdItem, r rect) {
 	case mdText:
 		u.str(r.Min.X, mid, it.text, it.size, it.face, it.c, 0)
 		if it.strike {
-			u.fill(image.Rect(r.Min.X, mid, r.Max.X, mid+max(1, u.dp(1))), it.c)
+			u.fill(image.Rect(r.Min.X-it.reach, mid, r.Max.X, mid+max(1, u.dp(1))), it.c)
 		}
 	case mdBox:
 		u.round(r, min(6, float32(min(r.Dx(), r.Dy()))/2/u.scale), it.c)

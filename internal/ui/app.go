@@ -125,6 +125,7 @@ func New(c *core.Core, win Window) (*UI, error) {
 	}
 	c.Redraw = win.Invalidate
 	c.OnActivity = func() { u.stale.Store(true); win.Invalidate() }
+	c.OnNote = u.syncNote
 	c.OnOpen = func(path string, line int) { u.gotos[path] = line }
 	if err := u.applyConfig(); err != nil && u.f == nil {
 		return nil, err

@@ -4,7 +4,9 @@ package markdown
 import (
 	"bytes"
 	"html"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -402,4 +404,9 @@ func Checkbox(line string) (at int, toggled string, ok bool) {
 		toggled = " "
 	}
 	return len([]rune(line[:m[2]])), toggled, true
+}
+
+// Is tells whether a file is written in Markdown, or is a Mermaid diagram.
+func Is(path string) bool {
+	return slices.Contains([]string{".md", ".markdown", ".mdx", ".mdown", ".mmd", ".mermaid"}, strings.ToLower(filepath.Ext(path)))
 }

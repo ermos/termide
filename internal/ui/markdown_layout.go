@@ -4,6 +4,7 @@ import (
 	"image"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ermos/termide/internal/markdown"
@@ -137,7 +138,16 @@ func (b *mdBuilder) list(k *markdown.Block, x, y, w int, c rgba) int {
 			text = u.t.faint
 		}
 		own := min(1, len(it.Blocks)) // what is under a done task may not be
-		end := b.blocks(it.Blocks[:own], x+indent, y, w-indent, text, true)
+		first := it.Blocks[:own]
+		if it.Done && own == 1 && len(first[0].Text) > 0 {
+			struck := *first[0]
+			struck.Text = slices.Clone(struck.Text)
+			for i := range struck.Text {
+				struck.Text[i].Strike = true
+			}
+			first = []*markdown.Block{&struck}
+		}
+		end := b.blocks(first, x+indent, y, w-indent, text, true)
 		if len(it.Blocks) > own {
 			end = b.blocks(it.Blocks[own:], x+indent, end+b.em(0.3), w-indent, c, true)
 		}
@@ -339,7 +349,7 @@ func (b *mdBuilder) flow(spans []markdown.Span, x, y, w int, st mdStyle) int {
 			at += max(0, w-used) * (st.align + 1) / 2
 		}
 		for i, k := range line {
-			from := at
+			from, end := at, at
 			if k.space && i > 0 {
 				at += gap
 			}
@@ -362,13 +372,17 @@ func (b *mdBuilder) flow(spans []markdown.Span, x, y, w int, st mdStyle) int {
 			if joined && !k.Code { // so that lines and links have no holes
 				left = from
 			}
+			reach := 0 // the stroke goes through the space before
+			if i > 0 && k.Strike && line[i-1].Strike {
+				reach = left - end
+			}
 			text := k.Text
 			if left < at {
 				text = " " + text
 			}
 			b.add(mdItem{
 				kind: mdText, r: image.Rect(left, y, at+k.w, y+lineH), text: text, size: k.size, face: k.face, c: c,
-				link: k.Link, strike: k.Strike,
+				link: k.Link, strike: k.Strike, reach: reach,
 			})
 			at += k.w
 		}

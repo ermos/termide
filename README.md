@@ -154,10 +154,13 @@ answered in the terminal.
 | `send` | Type text or keys such as Ctrl+C |
 | `move`, `close` | Tile, float, shelve or close a window |
 | `open_file` | Show a file and line in the editor |
+| `list_notes`, `read_note` | List your notes, read one |
+| `write_note` | Add to a note or replace a part of it |
 
 An agent reads only the windows of its tab and the ones it opened, and it types
-in, moves or closes only the ones it opened. `list`, `read` and `wait` are
-allowed without asking. The others go through the permission rules of Claude, so
+in, moves or closes only the ones it opened. Your notes are open to the agents of
+every tab. `list`, `read`, `wait`, `list_notes` and `read_note` are allowed without
+asking. The others go through the permission rules of Claude, so
 `run` is as guarded as its Bash tool. Your focus never moves on its own.
 
 Any other MCP client started inside a Termide terminal can use `termide mcp` too.
