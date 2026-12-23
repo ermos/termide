@@ -99,8 +99,8 @@ func (u *UI) doc(path string) *doc {
 	d := u.docs[path]
 	if d == nil {
 		d = &doc{path: path, buf: edit.New(""), colored: -1, page: page{goal: -1, carried: -1}}
-		if u.isNote(path) {
-			d.view = mdPage // made to be written
+		if isMermaid(path) {
+			d.view = mdPreview
 		}
 		u.docs[path] = d
 		u.async(func() func() {
@@ -118,6 +118,9 @@ func (d *doc) load(f *files.File, err error) {
 	}
 	d.err, d.loaded, d.conflict = "", true, false
 	d.buf.Reset(f.Content)
+	if len(f.Content) > maxPage && d.view == mdPage {
+		d.view = mdEdit
+	}
 	d.disk, d.saved = f.Version, d.buf.Version
 	if !f.Exists {
 		d.err = "This file does not exist anymore"

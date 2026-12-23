@@ -125,7 +125,7 @@ func (b *mdBuilder) list(k *markdown.Block, x, y, w int, c rgba) int {
 		case it.Task:
 			s := b.em(1.05)
 			top := y + (line-s)/2
-			b.add(mdItem{kind: mdCheck, r: image.Rect(x, top, x+s, top+s), line: it.Line, done: it.Done})
+			b.add(mdItem{kind: mdCheck, r: image.Rect(x, top, x+s, top+s), done: it.Done})
 		case it.Number > 0:
 			n := itoa(it.Number) + "."
 			right := x + indent - b.em(0.5)
@@ -172,17 +172,12 @@ func (b *mdBuilder) code(k *markdown.Block, x, y, w int) int {
 	b.add(mdItem{})
 	top := y
 	y += pad
-	spans := b.m.colors[k]
-	for i, l := range strings.Split(k.Code, "\n") {
+	for _, l := range strings.Split(k.Code, "\n") {
 		line := []rune(l)
-		var colors []span
-		if i < len(spans) {
-			colors = spans[i]
-		}
 		for _, part := range wrapLine(line, cols) {
 			b.add(mdItem{
 				kind: mdCells, r: image.Rect(x+pad, y, x+w-pad, y+g.h), size: b.base * 0.88,
-				code: line[part[0]:part[1]], spans: shift(colors, part[0], part[1]),
+				code: line[part[0]:part[1]],
 			})
 			y += g.h + u.dp(1.5)
 		}

@@ -382,7 +382,7 @@ func (u *UI) pageStyle(d *doc, name string) {
 
 func (u *UI) pageText(d *doc, s string, pasted bool) {
 	b := d.buf
-	d.follow, d.page.goal = true, -1
+	d.follow, d.page.goal, d.page.touched = true, -1, true
 	if text := b.Selected(); pasted && text != "" && webAddress.MatchString(s) {
 		u.restyle(d, func(st *markdown.Style) { st.Link, st.Title = s, "" })
 		return
@@ -426,7 +426,7 @@ func (u *UI) pageKey(p *core.Pane, d *doc, chord string) {
 		return
 	}
 	u.layoutPage(d, u.paneView(p.ID).content.Dx(), true)
-	d.follow = true
+	d.follow, m.touched = true, true
 	goal := m.goal
 	m.goal = -1
 	base, extend := strings.CutPrefix(chord, "shift+")

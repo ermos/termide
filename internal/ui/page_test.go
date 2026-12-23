@@ -23,7 +23,6 @@ func TestPageKeys(t *testing.T) {
 	d.openFile(path, 0)
 	d.wait("the file", func() bool { return d.doc(path).loaded })
 	doc := d.doc(path)
-	doc.view = mdPage
 	for _, c := range []struct{ name, in, keys, want string }{
 		{"blocks from their marks", "|", "# ;Title;enter;[] ;task;enter;more;enter;enter;end", "# Title\n\n- [ ] task\n- [ ] more\n\nend|"},
 		{"numbers follow", "1. a|\n2. b", "enter;x", "1. a\n2. x|\n3. b"},
@@ -106,7 +105,6 @@ The end.
 	d.openFile(path, 0)
 	d.wait("the file", func() bool { return d.doc(path).loaded })
 	d.settle()
-	d.click("view-page:")
 	doc := d.doc(path)
 	d.settle()
 	d.shot("24-page")

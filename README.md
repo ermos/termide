@@ -74,7 +74,7 @@ It follows the file, so you can read a plan while an agent writes it.
 
 | Keys | Action |
 | --- | --- |
-| ⇧⌘V | Preview, source and preview side by side, source, page. The title of the window has them too |
+| ⇧⌘V | Switch between **Page** and **Edit**, the source. They are in the title of the window too |
 | ⌘B, ⌘I, ⌘K | Bold, italic, link, while writing |
 | ↩, ⇥ | Continue a list or a quote, move an item under the previous one |
 
@@ -90,19 +90,17 @@ Markdown, and only what you change in it is written again.
 | ⌥↑, ⌥↓ | Move the block |
 | ⇥, ⇧⇥ | Move an item under the previous one, and back |
 | ⇧↩ | Break the line in the same block |
-| ⌘ click | Open a link |
+| ⌘ click | Open a link, enlarge an image or a diagram |
 
-Tables, images and diagrams show their source while the cursor is in them.
-
-Side by side, both scroll together. Double click the preview to edit that place, and
-click a task to tick it, which saves the file unless it has other changes. Pasting an
-address over selected text makes a link. "New Markdown file" is in the command palette.
+Tables, images and diagrams show their source while the cursor is in them. Click a task
+to tick it, which saves the file unless it has other changes. Pasting an address over
+selected text makes a link. "New Markdown file" is in the command palette.
 
 Mermaid diagrams are drawn by Termide itself, without a browser, in the colors of the
 theme: flowcharts, sequences, states, classes, entities, Gantt, pies, mind maps, Git
 graphs and more. A diagram with a mistake shows its source and the reason. `.mmd` files
-open the same way. Click a diagram or an image to enlarge it, then scroll to move, and
-⌘ scroll, ⌘+ or ⌘- to zoom.
+open as a diagram, alone or next to their source. ⌘ click a diagram or an image to enlarge
+it, then scroll to move, and ⌘ scroll, ⌘+ or ⌘- to zoom.
 
 Images of the web are loaded when a file shows them, which tells their server that you
 opened it. `"webImages": false` in the settings shows links instead. Addresses of your

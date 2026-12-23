@@ -43,7 +43,7 @@ func (u *UI) drawPage(p *core.Pane, d *doc, r rect, focused bool) {
 		if i := m.under(q.Y); i >= 0 {
 			l := m.laid[i]
 			for k := range l.box.items {
-				if it := &l.box.items[k]; (it.link != "" || it.kind == mdCheck) && q.In(it.r.Add(image.Pt(0, l.y))) {
+				if it := &l.box.items[k]; (it.link != "" || it.kind == mdCheck || it.kind == mdImage || it.kind == mdDiagram) && q.In(it.r.Add(image.Pt(0, l.y))) {
 					return l, it
 				}
 			}
@@ -52,21 +52,29 @@ func (u *UI) drawPage(p *core.Pane, d *doc, r rect, focused bool) {
 	}
 	h := hit{r: r, id: "page:" + p.ID, cursor: pointer.CursorText}
 	if _, it := item(u.mouse); it != nil && u.mouse.In(r) {
-		if h.tip = it.link + "  (⌘ click)"; it.kind == mdCheck {
-			h.tip, h.cursor = "", pointer.CursorPointer
+		switch {
+		case it.kind == mdCheck:
+			h.cursor = pointer.CursorPointer
+		case it.link != "":
+			h.tip = it.link + "  (⌘ click)"
+		default:
+			h.tip = "Enlarge  (⌘ click)"
 		}
 	}
 	h.press = func(e pointer.Event, clicks int) {
 		u.focusPane(p.ID)
-		m.slash, m.goal = nil, -1
+		m.slash, m.goal, m.touched = nil, -1, true
 		l, it := item(e.Position.Round())
 		switch {
 		case it != nil && it.kind == mdCheck:
-			d.md.version = b.Version // the page is never late
 			u.toggleTask(d, l.From)
 			return
 		case it != nil && e.Modifiers.Contain(key.ModCommand):
-			u.followMarkdown(d, it.link)
+			if it.link != "" {
+				u.followMarkdown(d, it.link)
+			} else {
+				u.enlarge(it)
+			}
 			return
 		}
 		q := local(e)
