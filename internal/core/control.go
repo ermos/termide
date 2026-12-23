@@ -18,6 +18,8 @@ const (
 	defaultLines = 80
 	maxLines     = 2000
 	maxWait      = 10 * time.Minute
+	// unrecorded starts the commands of agents, see shell.EnvUnrecorded.
+	unrecorded = " "
 )
 
 // handleRequest serves the command line and the MCP server. Requests come from
@@ -184,7 +186,7 @@ func (c *Core) controlRun(caller *Pane, r agent.Request) (agent.Response, error)
 			return agent.Response{}, fmt.Errorf("window %q is busy, open another one", r.Window)
 		}
 		p.Command, p.Finished, p.kept = strings.TrimSpace(r.Command), false, false
-		p.Session.Write(term.CommandLine(r.Command))
+		p.Session.Write(unrecorded + term.CommandLine(r.Command))
 	} else {
 		cwd := r.CWD
 		if cwd == "" {
@@ -197,8 +199,7 @@ func (c *Core) controlRun(caller *Pane, r agent.Request) (agent.Response, error)
 		if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
 			return agent.Response{}, fmt.Errorf("%s is not a directory", cwd)
 		}
-		p = c.run(r.Command, cwd)
-		p.Owner = caller.ID
+		p = c.runFor(caller.ID, r.Command, cwd)
 		place := Place(r.Place)
 		if place == "" {
 			place = OnWall
@@ -342,8 +343,20 @@ func (c *Core) controlSend(p, caller *Pane, r agent.Request) (agent.Response, er
 			return agent.Response{}, fmt.Errorf("unknown key %q", k)
 		}
 	}
-	if r.Text != "" {
-		p.Session.Write(p.Screen.EncodePaste(r.Text))
+	text := r.Text
+	if p.Screen.LastCommand().Running || !p.Session.AtShell() {
+		p.typing = false
+	} else if text != "" && !p.typing {
+		text, p.typing = unrecorded+text, true
+	}
+	if text != "" {
+		p.Session.Write(p.Screen.EncodePaste(text))
+	}
+	for _, k := range r.Keys {
+		switch strings.ToLower(k) {
+		case "enter", "ctrl+c", "ctrl+u", "ctrl+m", "ctrl+j":
+			p.typing = false // the next text starts a line
+		}
 	}
 	id := p.ID
 	c.pause(submitDelay)

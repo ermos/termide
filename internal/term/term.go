@@ -253,6 +253,9 @@ func (m *Manager) CloseAll() {
 	}
 }
 
+// AtShell reports whether the shell itself reads what is typed.
+func (s *Session) AtShell() bool { return s.foreground() == s.cmd.Process.Pid }
+
 func (s *Session) foreground() int {
 	pgid := 0
 	_ = s.control(func(fd int) (err error) {

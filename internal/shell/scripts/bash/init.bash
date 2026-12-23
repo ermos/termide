@@ -5,6 +5,10 @@ done
 unset __termide_f
 PATH=$TERMIDE_SHIMS:$PATH
 
+# Agents start their commands with a space.
+[ -n "$TERMIDE_UNRECORDED" ] && HISTCONTROL=ignorespace${HISTCONTROL:+:$HISTCONTROL}
+unset TERMIDE_UNRECORDED
+
 __termide_prompt() {
   local code=$?
   printf '\e]133;D;%s\a\e]7;file://%s%s\a\e]133;A\a' "$code" "$HOSTNAME" "${PWD//%/%25}"

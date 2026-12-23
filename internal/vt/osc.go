@@ -48,7 +48,7 @@ func (t *Terminal) osc(s string) {
 		t.mark(arg)
 	case "633":
 		if text, ok := strings.CutPrefix(arg, "E;"); ok {
-			t.command.Text = unescape(text)
+			t.command.Text = strings.TrimLeft(unescape(text), " ")
 		}
 	}
 }

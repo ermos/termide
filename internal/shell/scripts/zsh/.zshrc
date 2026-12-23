@@ -5,6 +5,10 @@ ZDOTDIR=$TERMIDE_USER_ZDOTDIR
 [[ $ZDOTDIR == $HOME ]] && unset ZDOTDIR
 unset TERMIDE_USER_ZDOTDIR
 
+# Agents start their commands with a space.
+[[ -n $TERMIDE_UNRECORDED ]] && setopt hist_ignore_space
+unset TERMIDE_UNRECORDED
+
 path=("$TERMIDE_SHIMS" ${path:#$TERMIDE_SHIMS})
 
 __termide_cwd() { printf '\e]7;file://%s%s\a' "$HOST" "${PWD//\%/%25}" }
