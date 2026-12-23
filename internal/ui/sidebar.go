@@ -345,7 +345,11 @@ func (u *UI) fileMenu(e files.Entry, root bool) {
 		{"Copy the path", func() { u.copy(e.Path) }}, {"Show in Finder", func() { reveal(e.Path) }},
 	}
 	if ext := strings.ToLower(filepath.Ext(e.Path)); e.Dir || ext == ".html" || ext == ".htm" {
-		items = append(items, menuItem{"Open as a web page", func() { u.showWeb(e.Path) }})
+		label := "Open as a web page"
+		if e.Dir {
+			label = "Start a web server here"
+		}
+		items = append(items, menuItem{label, func() { u.showWeb(e.Path) }})
 	}
 	if e.Dir && web.IsPack(e.Path) {
 		items = append(items,

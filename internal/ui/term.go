@@ -681,6 +681,7 @@ func (u *UI) terminalMenu(p *core.Pane, pv *paneView) {
 		menuItem{"Paste", u.paste},
 		menuItem{"Find…", u.openFind},
 		menuItem{"Clear", func() { p.Screen.Clear() }},
+		menuItem{"Start a web server here", func() { u.serveFrom(p) }},
 		menuItem{"Copy the output of the last command", func() { u.copy(p.Screen.CommandOutput(100_000)) }},
 		menuItem{"Rename window…", func() {
 			u.ask("Window name", p.Name, func(s string) { p.Name = s })
