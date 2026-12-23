@@ -457,7 +457,7 @@ type agentDialog struct {
 	prompt, dir, branch *field
 	active              *field
 	profile, count      int
-	worktree, split     bool
+	worktree            bool
 	err                 string
 	busy                bool
 }
@@ -516,7 +516,7 @@ func (d *agentDialog) start(u *UI) {
 	}
 	list := u.agents()
 	d.profile = min(d.profile, len(list)-1) // the project may have changed
-	l := core.Launch{CWD: dir, Command: list[d.profile].Command, Prompt: d.prompt.text(), Count: d.count, Split: d.split}
+	l := core.Launch{CWD: dir, Command: list[d.profile].Command, Prompt: d.prompt.text(), Count: d.count, In: u.agentsIn}
 	if d.worktree {
 		if l.Branch = strings.TrimSpace(d.branch.text()); l.Branch == "" {
 			d.err = "Name the branch of the worktree"
@@ -538,7 +538,7 @@ func (d *agentDialog) start(u *UI) {
 }
 
 func (d *agentDialog) draw(u *UI) {
-	r := u.centered(u.dp(620), u.dp(396))
+	r := u.centered(u.dp(620), u.dp(map[bool]float32{false: 396, true: 432}[d.worktree]))
 	u.dialog(r)
 	x, right := r.Min.X+u.dp(20), r.Max.X-u.dp(20)
 	y := r.Min.Y + u.dp(24)
@@ -577,10 +577,17 @@ func (d *agentDialog) draw(u *UI) {
 			bx = u.choice(fmt.Sprintf("count:%d", n), bx, y, itoa(n), n == d.count, func() { d.count = n }) + u.dp(6)
 		}
 		u.str(bx+u.dp(4), y, "Several agents on the same task, to keep the best", 11.5, sans, u.t.faint, right-bx)
-	} else {
-		label("Open in")
-		bx = u.choice("in-tab", left, y, "New tab", !d.split, func() { d.split = false }) + u.dp(6)
-		u.choice("in-split", bx, y, "This tab", d.split, func() { d.split = true })
+		y += u.dp(36)
+	}
+	label("Open in")
+	sub := "Sub tab"
+	if d.count > 1 {
+		sub = "A sub tab each"
+	}
+	bx = u.choice("in-tab", left, y, "New tab", u.agentsIn == core.NewTab || d.count > 1 && u.agentsIn == core.SplitR, func() { u.agentsIn = core.NewTab }) + u.dp(6)
+	bx = u.choice("in-sub", bx, y, sub, u.agentsIn == core.SubTab, func() { u.agentsIn = core.SubTab }) + u.dp(6)
+	if d.count == 1 {
+		u.choice("in-split", bx, y, "Next to this window", u.agentsIn == core.SplitR, func() { u.agentsIn = core.SplitR })
 	}
 	y = r.Max.Y - u.dp(26)
 	action := "Start  ⌘↩"

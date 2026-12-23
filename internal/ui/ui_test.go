@@ -20,6 +20,7 @@ import (
 	"gioui.org/unit"
 
 	"github.com/ermos/termide/internal/agent"
+	"github.com/ermos/termide/internal/config"
 	"github.com/ermos/termide/internal/core"
 )
 
@@ -564,4 +565,63 @@ func TestCollapseAndSavedTabs(t *testing.T) {
 	}
 	d.settle()
 	d.shot("10-reopened")
+}
+
+func TestSubTabs(t *testing.T) {
+	d := newDriver(t, "")
+	first := d.core.Tab()
+	d.renameTab()
+	d.enter("api")
+	high := d.main.Dy()
+	d.press("alt+cmd+t")
+	d.settle()
+	if d.main.Dy() >= high || len(d.core.Fronts()) != 1 {
+		t.Fatal("the sub tabs do not show")
+	}
+	d.doubleClick("sub:" + d.core.Tab().ID)
+	d.enter("tests")
+	d.click("sub-new")
+	d.press("cmd+n")
+	d.settle()
+	d.shot("40-subtabs")
+	d.click("sub:" + first.ID)
+	d.settle()
+	if d.core.Tab() != first || !first.Root.Contains(first.Notes) {
+		t.Error("the notes did not follow")
+	}
+	d.press("ctrl+cmd+right")
+	if got := d.tabName(d.core.Tab()); got != "tests" || d.topName(d.core.Tab()) != "api" {
+		t.Errorf("on %q of %q", got, d.topName(d.core.Tab()))
+	}
+	// A number stands for a whole tab.
+	sub := d.core.Tab()
+	d.press("cmd+t")
+	d.settle()
+	d.shot("41-subtabs-away")
+	d.press("cmd+1")
+	if d.core.Tab() != sub {
+		t.Error("the tab opened on another sub tab")
+	}
+
+	// One agent in each sub tab.
+	d.core.Config.Agents = []config.Profile{{Name: "Fake", Command: "echo agent"}}
+	d.press("shift+cmd+a")
+	d.click("ws-tree")
+	d.click("count:2")
+	d.click("in-sub")
+	d.settle()
+	d.shot("42-new-agent")
+	d.press("escape")
+	d.press("shift+cmd+a")
+	d.click("in-sub")
+	d.click("agent-start")
+	d.wait("the agent", func() bool { return len(d.core.Subs(sub)) == 4 })
+
+	d.press("alt+cmd+w")
+	d.press("alt+cmd+w")
+	d.press("alt+cmd+w")
+	d.settle()
+	if len(d.core.Fronts()) != 2 || d.main.Dy() != high || d.topName(d.core.Tab()) != "api" {
+		t.Errorf("%d tabs, %q", len(d.core.Fronts()), d.topName(d.core.Tab()))
+	}
 }

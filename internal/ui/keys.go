@@ -70,10 +70,12 @@ func init() {
 		{"Markdown: page or source", "shift+cmd+v", (*UI).cycleMarkdown},
 		{"New Markdown file…", "", (*UI).newMarkdown},
 		{"New tab", "cmd+t", func(u *UI) { u.input = nil; u.core.OpenTab("", "") }},
+		{"New sub tab", "alt+cmd+t", (*UI).newSub},
 		{"Split right", "cmd+d", func(u *UI) { u.input = nil; u.core.Split(core.Row, "", "") }},
 		{"Split down", "shift+cmd+d", func(u *UI) { u.input = nil; u.core.Split(core.Col, "", "") }},
 		{"Close the file or window", "cmd+w", (*UI).closeCurrent},
 		{"Close the tab", "shift+cmd+w", onTab(func(u *UI, t *core.Tab) { u.closeTab(t) })},
+		{"Close the sub tab", "alt+cmd+w", onTab(func(u *UI, t *core.Tab) { u.closeSub(t) })},
 		{"Focus the window on the left", "alt+cmd+left", focus(core.Left)},
 		{"Focus the window on the right", "alt+cmd+right", focus(core.Right)},
 		{"Focus the window above", "alt+cmd+up", focus(core.Up)},
@@ -84,6 +86,9 @@ func init() {
 		{"Move the window down", "alt+shift+cmd+down", move(core.Down)},
 		{"Next tab", "ctrl+tab", func(u *UI) { u.input = nil; u.core.CycleTab(1) }},
 		{"Previous tab", "ctrl+shift+tab", func(u *UI) { u.input = nil; u.core.CycleTab(-1) }},
+		{"Next sub tab", "ctrl+cmd+right", func(u *UI) { u.input = nil; u.core.CycleSub(1) }},
+		{"Previous sub tab", "ctrl+cmd+left", func(u *UI) { u.input = nil; u.core.CycleSub(-1) }},
+		{"Rename the sub tab…", "", onTab(func(u *UI, t *core.Tab) { u.renameSub(t) })},
 		{"Rename the tab…", "", (*UI).renameTab},
 		{"Save the tab…", "alt+cmd+s", (*UI).saveTab},
 		{"Open a saved tab…", "shift+cmd+t", (*UI).openSaved},
@@ -263,10 +268,10 @@ func (u *UI) key(e key.Event) {
 	if rest, ok := strings.CutPrefix(chord, "cmd+"); ok {
 		for i, r := range digitRow {
 			if rest == string(r) || rest == string(rune('1'+i)) {
-				if n := len(u.core.Tabs); i == 8 && n > 0 {
-					u.focusPane(u.core.Tabs[n-1].Focus)
-				} else if i < n {
-					u.focusPane(u.core.Tabs[i].Focus)
+				if list := u.core.Fronts(); i == 8 && len(list) > 0 {
+					u.focusPane(list[len(list)-1].Focus)
+				} else if i < len(list) {
+					u.focusPane(list[i].Focus)
 				}
 				return
 			}

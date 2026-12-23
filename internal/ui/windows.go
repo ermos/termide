@@ -19,6 +19,7 @@ import (
 
 const (
 	barHeight  = 38
+	subHeight  = 32
 	headHeight = 30
 	glowTime   = 1400 * time.Millisecond
 )
@@ -643,28 +644,43 @@ func (u *UI) closePane(p *core.Pane) {
 }
 
 func (u *UI) closeTab(t *core.Tab) {
-	if n := u.core.Busy(t.Panes()); n > 0 {
-		u.confirm("Close this tab?", count(n, "agent")+" still at work will be stopped.", "Close", func() { u.dropTab(t) })
+	u.closing(u.core.Subs(t), "Close this tab?", func() {
+		if t.Saved {
+			u.say(u.topName(t) + " is saved. Open it again with " + u.how("shift+cmd+t"))
+		}
+		u.core.CloseTab(t)
+	})
+}
+
+func (u *UI) closeSub(t *core.Tab) {
+	if len(u.core.Subs(t)) == 1 {
+		u.closeTab(t)
 		return
 	}
-	for _, id := range t.Panes() {
+	u.closing([]*core.Tab{t}, "Close this sub tab?", func() { u.core.CloseSub(t) })
+}
+
+// closing makes sure that nothing of value is lost with some tabs.
+func (u *UI) closing(tabs []*core.Tab, title string, done func()) {
+	var ids []string
+	for _, t := range tabs {
+		ids = append(ids, t.Panes()...)
+	}
+	if n := u.core.Busy(ids); n > 0 {
+		u.confirm(title, count(n, "agent")+" still at work will be stopped.", "Close", done)
+		return
+	}
+	for _, id := range ids {
 		if p := u.core.Panes[id]; p.Kind == core.Editor {
 			for _, f := range p.Files {
 				if d := u.docs[f.Path]; !f.Diff() && u.unsaved(d) {
-					u.confirmDiscard(d, func() { u.closeTab(t) })
+					u.confirmDiscard(d, func() { u.closing(tabs, title, done) })
 					return
 				}
 			}
 		}
 	}
-	u.dropTab(t)
-}
-
-func (u *UI) dropTab(t *core.Tab) {
-	if t.Saved {
-		u.say(u.tabName(t) + " is saved. Open it again with " + u.how("shift+cmd+t"))
-	}
-	u.core.CloseTab(t)
+	done()
 }
 
 func (u *UI) windowMenu(p *core.Pane, floating bool) {
@@ -700,65 +716,50 @@ func (u *UI) tabName(t *core.Tab) string {
 	return "Tab"
 }
 
+// topName is the name of the tab that holds t.
+func (u *UI) topName(t *core.Tab) string {
+	if t.Title != "" {
+		return t.Title
+	}
+	return u.tabName(t)
+}
+
+// tabChip is a tab in one of the two bars.
+type tabChip struct {
+	id, name, tip string
+	tabs          []*core.Tab // what it stands for
+	active, saved bool
+	count         int // of sub tabs, if it has some
+	press, rename func()
+	close         func()
+	menu          []menuItem
+}
+
 func (u *UI) drawTabs(r rect) {
 	x := r.Min.X + u.dp(82)
 	if u.Fullscreen {
 		x = r.Min.X + u.dp(10)
 	}
 	y := r.Min.Y + r.Dy()/2
-	right := r.Max.X - u.dp(174)
-	n := len(u.core.Tabs)
-	most := min(u.dp(220), max(u.dp(60), (right-x)/max(n, 1)-u.dp(2)))
-	for i, t := range slices.Clone(u.core.Tabs) {
-		id := fmt.Sprintf("tab:%s", t.ID)
-		s, busy := u.tabStatus(t)
-		w := u.width(u.tabName(t), 12, sansBold) + u.dp(38)
-		if busy {
-			w += u.dp(14)
-		}
+	var chips []tabChip
+	for _, t := range u.core.Fronts() {
+		subs := u.core.Subs(t)
+		show := func() { u.focusPane(t.Focus) }
+		save := menuItem{"Save the tab…", u.saveTab}
 		if t.Saved {
-			w += u.dp(15)
+			save = menuItem{"Stop saving the tab", func() { u.core.Unsave(t) }}
 		}
-		w = min(w, most)
-		tr := image.Rect(x, r.Min.Y+u.dp(7), x+w, r.Max.Y-u.dp(7))
-		active := i == u.core.Active
-		c := u.t.dim
-		over := u.mouse.In(tr)
-		if active {
-			u.round(tr, 6, u.t.raised)
-			c = u.t.text
-		} else if over {
-			c = u.t.text
+		c := tabChip{
+			id: "tab:" + subs[0].ID, name: u.topName(t), tip: "Close tab  ⇧⌘W", tabs: subs, active: t == u.core.Tab(), saved: t.Saved,
+			press: show, rename: u.renameTab, close: func() { u.closeTab(t) },
+			menu: []menuItem{{"New sub tab\t⌥⌘T", u.newSub}, {"Rename…", u.renameTab}, save, {"Close tab\t⇧⌘W", func() { u.closeTab(t) }}},
 		}
-		u.hit(hit{r: tr, id: id, press: func(_ pointer.Event, clicks int) {
-			u.focusPane(t.Focus)
-			if clicks == 2 {
-				u.renameTab()
-			}
-		}, menu: func(pointer.Event) {
-			u.focusPane(t.Focus)
-			save := menuItem{"Save the tab…", u.saveTab}
-			if t.Saved {
-				save = menuItem{"Stop saving the tab", func() { t.Saved = false }}
-			}
-			u.menu([]menuItem{{"Rename…", u.renameTab}, save, {"Close tab", func() { u.closeTab(t) }}})
-		}})
-		tx := tr.Min.X + u.dp(12)
-		if busy {
-			u.agentMark(&agent.Agent{Status: s}, tx+u.dp(2), y)
-			tx += u.dp(14)
+		if len(subs) > 1 {
+			c.count = len(subs)
 		}
-		end := tr.Max.X - u.dp(24)
-		if over {
-			u.iconButton("tab-close:"+t.ID, iconClose, image.Rect(tr.Max.X-u.dp(25), y-u.dp(9), tr.Max.X-u.dp(7), y+u.dp(9)), "Close tab  ⇧⌘W", func() { u.closeTab(t) })
-		}
-		if t.Saved {
-			u.icon(iconSaved, image.Rect(end-u.dp(10), y-u.dp(8), end, y+u.dp(8)), u.t.dim)
-			end -= u.dp(15)
-		}
-		u.str(tx, y, u.tabName(t), 12, sansBold, c, end-tx)
-		x += w + u.dp(2)
+		chips = append(chips, c)
 	}
+	x = u.drawChips(chips, x, r.Max.X-u.dp(174), r.Inset(u.dp(7)))
 	x += u.dp(4)
 	b := u.dp(12)
 	u.iconButton("tab-new", iconPlus, image.Rect(x, y-b, x+2*b, y+b), "New tab  ⌘T", func() { u.core.OpenTab("", "") })
@@ -775,13 +776,103 @@ func (u *UI) drawTabs(r rect) {
 	u.iconButton("settings", iconSettings, image.Rect(bx-2*b, y-b, bx, y+b), "Settings  ⌘,", func() { u.openSettings("Appearance") })
 }
 
-// tabStatus is the most pressing status among the agents of a tab.
-func (u *UI) tabStatus(t *core.Tab) (agent.Status, bool) {
+// drawSubs draws the sub tabs of the current tab, under the tabs.
+func (u *UI) drawSubs(r rect) {
+	u.fill(r, u.t.bg)
+	y := r.Min.Y + r.Dy()/2
+	var chips []tabChip
+	for _, t := range u.core.Subs(u.core.Tab()) {
+		rename := func() { u.renameSub(t) }
+		chips = append(chips, tabChip{
+			id: "sub:" + t.ID, name: u.tabName(t), tip: "Close sub tab  ⌥⌘W", tabs: []*core.Tab{t}, active: t == u.core.Tab(),
+			press: func() { u.focusPane(t.Focus) }, rename: rename, close: func() { u.closeSub(t) },
+			menu: []menuItem{{"New sub tab\t⌥⌘T", u.newSub}, {"Rename…", rename}, {"Close sub tab\t⌥⌘W", func() { u.closeSub(t) }}},
+		})
+	}
+	b := u.dp(11)
+	x := u.drawChips(chips, r.Min.X+u.dp(6), r.Max.X-u.dp(40), image.Rect(r.Min.X, r.Min.Y+u.dp(4), r.Max.X, r.Max.Y-u.dp(4))) + u.dp(4)
+	u.iconButton("sub-new", iconPlus, image.Rect(x, y-b, x+2*b, y+b), "New sub tab  ⌥⌘T", u.newSub)
+}
+
+// drawChips draws tabs between x and right, and returns where they end.
+func (u *UI) drawChips(chips []tabChip, x, right int, r rect) int {
+	y := r.Min.Y + r.Dy()/2
+	most := min(u.dp(220), max(u.dp(60), (right-x)/max(len(chips), 1)-u.dp(2)))
+	for _, k := range chips {
+		s, busy := u.tabStatus(k.tabs)
+		w := u.width(k.name, 12, sansBold) + u.dp(38)
+		if busy {
+			w += u.dp(14)
+		}
+		if k.saved {
+			w += u.dp(15)
+		}
+		number := ""
+		if k.count > 0 {
+			number = itoa(k.count)
+			w += u.width(number, 11, sans) + u.dp(7)
+		}
+		w = min(w, most)
+		tr := image.Rect(x, r.Min.Y, x+w, r.Max.Y)
+		c := u.t.dim
+		over := u.mouse.In(tr)
+		if k.active {
+			u.round(tr, 6, u.t.raised)
+			c = u.t.text
+		} else if over {
+			c = u.t.text
+		}
+		u.hit(hit{r: tr, id: k.id, press: func(_ pointer.Event, clicks int) {
+			if k.press(); clicks == 2 {
+				k.rename()
+			}
+		}, menu: func(pointer.Event) {
+			k.press()
+			u.menu(k.menu)
+		}})
+		tx := tr.Min.X + u.dp(12)
+		if busy {
+			u.agentMark(&agent.Agent{Status: s}, tx+u.dp(2), y)
+			tx += u.dp(14)
+		}
+		end := tr.Max.X - u.dp(24)
+		if over {
+			u.iconButton("close-"+k.id, iconClose, image.Rect(tr.Max.X-u.dp(25), y-u.dp(9), tr.Max.X-u.dp(7), y+u.dp(9)), k.tip, k.close)
+		}
+		if k.saved {
+			u.icon(iconSaved, image.Rect(end-u.dp(10), y-u.dp(8), end, y+u.dp(8)), u.t.dim)
+			end -= u.dp(15)
+		}
+		if number != "" {
+			nw := u.width(number, 11, sans)
+			u.str(end-nw, y, number, 11, sans, u.t.faint, 0)
+			end -= nw + u.dp(7)
+		}
+		u.str(tx, y, k.name, 12, sansBold, c, end-tx)
+		x += w + u.dp(2)
+	}
+	return x
+}
+
+func (u *UI) newSub() { u.input = nil; u.core.OpenSub("", "") }
+
+func (u *UI) renameSub(t *core.Tab) {
+	if len(u.core.Subs(t)) == 1 {
+		u.renameTab()
+		return
+	}
+	u.ask("Sub tab name", t.Name, func(s string) { t.Name = s })
+}
+
+// tabStatus is the most pressing status among the agents of some tabs.
+func (u *UI) tabStatus(tabs []*core.Tab) (agent.Status, bool) {
 	order := []agent.Status{agent.Attention, agent.Failed, agent.Done, agent.Working, agent.Idle}
 	best := len(order)
-	for _, id := range t.Panes() {
-		if p := u.core.Panes[id]; p != nil && p.Agent != nil {
-			best = min(best, slices.Index(order, p.Agent.Status))
+	for _, t := range tabs {
+		for _, id := range t.Panes() {
+			if p := u.core.Panes[id]; p != nil && p.Agent != nil {
+				best = min(best, slices.Index(order, p.Agent.Status))
+			}
 		}
 	}
 	if best == len(order) {
@@ -792,7 +883,11 @@ func (u *UI) tabStatus(t *core.Tab) (agent.Status, bool) {
 
 func (u *UI) renameTab() {
 	if t := u.core.Tab(); t != nil {
-		u.ask("Tab name", t.Name, func(s string) { t.Name = s })
+		name := t.Name
+		if t.Group != "" {
+			name = t.Title
+		}
+		u.ask("Tab name", name, func(s string) { u.core.Rename(t, s) })
 	}
 }
 
@@ -802,9 +897,9 @@ func (u *UI) saveTab() {
 	if t == nil {
 		return
 	}
-	u.ask("Save the tab as", u.tabName(t), func(s string) {
+	u.ask("Save the tab as", u.topName(t), func(s string) {
 		if s = strings.TrimSpace(s); s == "" {
-			s = u.tabName(t)
+			s = u.topName(t)
 		}
 		u.core.SaveTab(t, s)
 		u.say(s + " is saved and stays up to date")
@@ -830,10 +925,10 @@ func (u *UI) savedTabs() []paletteItem {
 			detail += " in " + u.core.Short(p.CWD)
 		}
 		list = append(list, paletteItem{
-			title: s.Tab.Name, detail: detail, tip: "Forget",
+			title: s.Name(), detail: detail, tip: "Forget",
 			run: func(u *UI) { u.input = nil; u.core.OpenSaved(s) },
 			remove: func(u *UI) {
-				u.confirm("Forget "+s.Tab.Name+"?", "Its windows and their text are deleted.", "Forget", func() { u.core.Forget(s) })
+				u.confirm("Forget "+s.Name()+"?", "Its windows and their text are deleted.", "Forget", func() { u.core.Forget(s) })
 			},
 		})
 	}

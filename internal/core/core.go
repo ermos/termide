@@ -99,6 +99,9 @@ type Tab struct {
 	NoteDir string   `json:"noteDir,omitempty"`    // where its notes are, its id if empty
 	NotesW  float32  `json:"notesWidth,omitempty"` // share of the tab, once resized
 	Saved   bool     `json:"saved,omitempty"`      // kept in the list of saved tabs when closed
+	Group   string   `json:"group,omitempty"`      // shared by the sub tabs of a tab, empty without any
+	Title   string   `json:"title,omitempty"`      // name of the tab they are in
+	Front   bool     `json:"front,omitempty"`      // the sub tab its tab shows
 	Zoom    bool     `json:"-"`
 	last    string   // tile focused before a floating window
 }
@@ -150,6 +153,7 @@ const (
 	Floating Place = "float" // above the tiles
 	Quick    Place = "quick" // same, until its command is over and dismissed
 	NewTab   Place = "tab"
+	SubTab   Place = "subtab"
 	SplitR   Place = "right"
 	SplitD   Place = "down"
 )
@@ -382,7 +386,10 @@ func (c *Core) OpenTab(cwd, input string) *Pane {
 }
 
 func (c *Core) addTab(t *Tab) {
-	at := min(c.Active+1, len(c.Tabs))
+	at := 0
+	if now := c.Tab(); now != nil {
+		at = c.after(now)
+	}
 	c.Tabs = slices.Insert(c.Tabs, at, t)
 	c.Focus(t.Focus)
 }
@@ -430,10 +437,10 @@ func (c *Core) Focus(id string) {
 	if t == nil {
 		return
 	}
-	c.Active = slices.Index(c.Tabs, t)
+	c.front(t)
 	if t.pops(id) && t.float(id) == nil && !t.Root.Contains(id) {
 		if id == t.Notes {
-			c.dock(t, id, min(max(t.NotesW, 0.15), 0.7))
+			c.dock(t, id, t.notesWidth())
 		} else {
 			c.Float(id)
 		}
@@ -612,9 +619,7 @@ func (c *Core) ToggleNotes() {
 	case c.Panes[t.Notes] == nil || !t.Root.Contains(t.Notes) && t.float(t.Notes) == nil:
 		c.ShowNotes("")
 	case t.Focus == t.Notes:
-		if r, ok := t.Root.Layout(Rect{0, 0, 1, 1}, c.Fold).Rects[t.Notes]; ok && r.W < 1 {
-			t.NotesW = r.W
-		}
+		t.keepWidth(c.Fold)
 		c.hide(t.Notes)
 	default:
 		c.Focus(t.Notes)
@@ -710,7 +715,7 @@ func (c *Core) Close(id string) {
 		}
 		return
 	}
-	if t != nil && t.Saved && (len(t.Panes()) == 1 || t.OnWall(id) && len(t.Panes()) == 2) {
+	if t != nil && t.Saved && len(c.Subs(t)) == 1 && (len(t.Panes()) == 1 || t.OnWall(id) && len(t.Panes()) == 2) {
 		c.park(t)
 	}
 	delete(c.Panes, id)
@@ -736,6 +741,14 @@ func (c *Core) Close(id string) {
 	if t == nil {
 		return
 	}
+	if len(c.Subs(t)) > 1 && !slices.ContainsFunc(t.Panes(), func(id string) bool { return !t.pops(id) }) {
+		// The notes and the scratch terminal do not hold a sub tab on their own.
+		c.leaveSub(t)
+		if left := t.Panes(); len(left) > 0 {
+			c.Close(left[0]) // and so on
+			return
+		}
+	}
 	if len(t.Panes()) == 0 {
 		c.removeTab(t)
 	} else {
@@ -749,7 +762,9 @@ func (c *Core) removeTab(t *Tab) {
 	if i < 0 {
 		return
 	}
+	current := i == c.Active
 	c.Tabs = slices.Delete(c.Tabs, i, i+1)
+	c.regroup()
 	if left := c.LeftNotes()[t.noteDir()]; len(left) > 0 && !c.closing {
 		c.Say("Its notes are kept, “Notes of closed tabs” in ⇧⌘P brings them back")
 	}
@@ -763,15 +778,24 @@ func (c *Core) removeTab(t *Tab) {
 		}
 		return
 	}
-	c.Focus(c.Tab().Focus)
+	next := c.Tab()
+	if current { // of the tab that takes its place, the sub tab it shows
+		if subs := c.Subs(next); subs[0].Group != "" {
+			next = subs[max(0, slices.IndexFunc(subs, func(s *Tab) bool { return s.Front }))]
+		}
+	}
+	c.Focus(next.Focus)
 }
 
+// CloseTab closes a tab with its sub tabs.
 func (c *Core) CloseTab(t *Tab) {
 	if t.Saved {
 		c.park(t)
 	}
-	for _, id := range t.Panes() {
-		c.Close(id)
+	for _, s := range c.Subs(t) {
+		for _, id := range s.Panes() {
+			c.Close(id)
+		}
 	}
 }
 
@@ -787,8 +811,9 @@ func (c *Core) Busy(ids []string) int {
 }
 
 func (c *Core) CycleTab(step int) {
-	if n := len(c.Tabs); n > 0 {
-		c.Focus(c.Tabs[(c.Active+step+n)%n].Focus)
+	if t := c.Tab(); t != nil {
+		list := c.Fronts()
+		c.Focus(list[(slices.Index(list, t)+step+len(list))%len(list)].Focus)
 	}
 }
 
@@ -957,7 +982,7 @@ type Launch struct {
 	Prompt  string
 	Branch  string // non empty to work in its own worktree
 	Count   int
-	Split   bool
+	In      Place // NewTab if empty, SubTab, or SplitR when there is only one
 }
 
 // StartAgents opens one or several agents. It takes the lock.
@@ -983,7 +1008,22 @@ func (c *Core) StartAgents(l Launch) error {
 	}
 	c.Lock()
 	defer c.Unlock()
-	if l.Split && len(dirs) == 1 {
+	if l.In == SubTab {
+		first := ""
+		for i, dir := range dirs {
+			if p := c.OpenSub(dir, input+"\r"); i == 0 {
+				first = p.ID
+			}
+			if t := c.Tab(); l.Count > 1 {
+				t.Name = fmt.Sprintf("%s-%d", l.Branch, i+1)
+			} else {
+				t.Name = l.Branch
+			}
+		}
+		c.Focus(first)
+		return nil
+	}
+	if l.In == SplitR && len(dirs) == 1 {
 		c.Split(Row, dirs[0], input+"\r")
 		return nil
 	}
@@ -1379,6 +1419,7 @@ func (c *Core) restore() bool {
 	if len(c.Tabs) == 0 {
 		return false
 	}
+	c.regroup()
 	c.Active = s.Active
 	for _, t := range c.Tabs {
 		c.refocus(t)
