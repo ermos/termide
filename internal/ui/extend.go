@@ -208,9 +208,9 @@ func (h pluginHost) Run(o plugin.RunOptions) (string, error) {
 	switch place {
 	case "":
 		place = core.OnWall
-	case core.OnWall, core.Side, core.Floating, core.Quick, core.NewTab:
+	case core.OnWall, core.Side, core.SplitD, core.Floating, core.Quick, core.NewTab:
 	default:
-		return "", fmt.Errorf("unknown place %q, use wall, side, float, quick or tab", o.Place)
+		return "", fmt.Errorf("unknown place %q, use wall, side, down, float, quick or tab", o.Place)
 	}
 	if o.CWD == "" {
 		o.CWD = h.Root()

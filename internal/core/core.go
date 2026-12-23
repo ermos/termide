@@ -163,7 +163,7 @@ const (
 	NewTab   Place = "tab"
 	SubTab   Place = "subtab"
 	SplitR   Place = "right"
-	SplitD   Place = "down"
+	SplitD   Place = "down" // a tile under another
 )
 
 // Core is protected by its mutex. Exported methods expect the caller to hold it

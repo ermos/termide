@@ -91,7 +91,7 @@ func (u *UI) serveFrom(p *core.Pane) {
 
 // showPack opens the window of a plugin.
 func (u *UI) showPack(p *web.Pack) {
-	place := map[string]core.Place{"side": core.Side, "tab": core.NewTab}[p.Place]
+	place := map[string]core.Place{"side": core.Side, "down": core.SplitD, "tab": core.NewTab}[p.Place]
 	var r core.Rect
 	if place == "" {
 		place = core.Floating

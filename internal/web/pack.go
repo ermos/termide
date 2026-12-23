@@ -38,7 +38,7 @@ type Manifest struct {
 	Description string   `json:"description,omitempty"`
 	Entry       string   `json:"entry,omitempty"` // index.html if empty
 	Key         string   `json:"key,omitempty"`
-	Place       string   `json:"place,omitempty"` // float (default), side or tab
+	Place       string   `json:"place,omitempty"` // float (default), side, down or tab
 	Width       int      `json:"width,omitempty"`
 	Height      int      `json:"height,omitempty"`
 	Permissions []string `json:"permissions,omitempty"`
@@ -162,8 +162,8 @@ func (p *Pack) read() error {
 	switch {
 	case m.ID() == "":
 		return errors.New(ManifestFile + " needs a name with letters or digits")
-	case !slices.Contains([]string{"float", "side", "tab"}, m.Place):
-		return fmt.Errorf("unknown place %q in %s, use float, side or tab", m.Place, ManifestFile)
+	case !slices.Contains([]string{"float", "side", "down", "tab"}, m.Place):
+		return fmt.Errorf("unknown place %q in %s, use float, side, down or tab", m.Place, ManifestFile)
 	case !fs.ValidPath(m.Entry):
 		return fmt.Errorf("the entry %q is not a path inside the plugin", m.Entry)
 	}
