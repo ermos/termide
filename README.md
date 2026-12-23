@@ -70,6 +70,20 @@ it and in which window, and offers to stop it and run the command again. It asks
 first if that program was not started in Termide. "Ports in use" in the command
 palette lists every port.
 
+## Search
+
+⌘P searches in everything at once: the files of the project, windows, tabs, the notes of the
+tab, plugins and commands. With nothing typed, the files you opened last come first. The
+magnifier of the top bar opens it too.
+
+| Type | To find |
+| --- | --- |
+| `main.go:42` | A file, opened at that line |
+| `plugins`, `notes`, `windows` | All of them |
+| `>` | Only commands, as with ⇧⌘P |
+
+The last result looks for what you typed inside the files, as ⇧⌘F does.
+
 ## Links
 
 Point at something in a terminal with ⌘ held, and click it if it is underlined.
@@ -249,7 +263,7 @@ Type `claude` in any terminal: Termide follows it without any setup.
 | ⇧⌘M | Overview of all agents |
 | ⌘L, ⌘↩ | Comment the selection, send the comments |
 | ⇧⌘E | Fix the last failed command |
-| ⌘P, ⇧⌘P, ⇧⌘F | Open file, commands, search in project |
+| ⌘P, ⇧⌘P, ⇧⌘F | Search everything, commands, search in the text of the project |
 | ⌘ click | Open a path, URL, commit or pull request printed in a terminal |
 
 The command palette lists the rest.

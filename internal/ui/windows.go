@@ -776,7 +776,7 @@ func (u *UI) drawTabs(r rect) {
 		}
 		chips = append(chips, c)
 	}
-	x = u.drawChips(chips, x, r.Max.X-u.dp(174), r.Inset(u.dp(7)))
+	x = u.drawChips(chips, x, r.Max.X-u.dp(198), r.Inset(u.dp(7)))
 	x += u.dp(4)
 	b := u.dp(12)
 	u.iconButton("tab-new", iconPlus, image.Rect(x, y-b, x+2*b, y+b), "New tab  ⌘T", func() { u.core.OpenTab("", "") })
@@ -791,6 +791,8 @@ func (u *UI) drawTabs(r rect) {
 	u.iconButton("sidebar", iconSidebar, image.Rect(bx-2*b, y-b, bx, y+b), "Sidebar  ⌘B", u.toggleSidebar)
 	bx -= 2 * b
 	u.iconButton("settings", iconSettings, image.Rect(bx-2*b, y-b, bx, y+b), "Settings  ⌘,", func() { u.openSettings("Appearance") })
+	bx -= 2 * b
+	u.iconButton("search", iconSearch, image.Rect(bx-2*b, y-b, bx, y+b), "Search everything  ⌘P", u.openSearch)
 }
 
 // drawSubs draws the sub tabs of the current tab, under the tabs.

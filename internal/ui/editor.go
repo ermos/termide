@@ -97,6 +97,7 @@ func (u *UI) openFile(path string, line int) {
 		u.openNote(path)
 		return
 	}
+	u.opened(path)
 	u.core.OpenFile(u.core.Tab(), core.File{Path: path})
 }
 

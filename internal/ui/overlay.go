@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/ermos/termide/internal/agent"
 	"github.com/ermos/termide/internal/core"
-	"github.com/ermos/termide/internal/files"
 )
 
 func pt(x, y int) f32.Point { return f32.Pt(float32(x), float32(y)) }
@@ -206,6 +204,9 @@ type paletteItem struct {
 	id, def             string // of a command: its name in the settings and first shortcut
 	run, remove         func(u *UI)
 	tip                 string // of the button that removes it
+	kind                int
+	where               string // shown after the title
+	path                string // of a file, which is what is searched
 }
 
 type palette struct {
@@ -214,52 +215,11 @@ type palette struct {
 	shown []paletteItem
 	sel   int
 	top   int
-}
 
-func newPalette(u *UI, onlyFiles bool) *palette {
-	p := &palette{input: newField("Search commands and windows")}
-	p.input.change = p.filter
-	if onlyFiles {
-		p.input.hint = "Open a file"
-		root := u.core.Root
-		u.async(func() func() {
-			list := files.All(root)
-			return func() {
-				for _, path := range list {
-					full := path
-					if !filepath.IsAbs(full) {
-						full = filepath.Join(root, path)
-					}
-					p.all = append(p.all, paletteItem{title: path, run: func(u *UI) { u.openFile(full, 0) }})
-				}
-				p.filter()
-			}
-		})
-		return p
-	}
-	for _, c := range commands {
-		p.all = append(p.all, paletteItem{title: c.title, keys: pretty(u.bound(c.id(), c.keys)), run: c.run})
-	}
-	for _, it := range u.extra() {
-		if it.keys != "" {
-			it.keys = pretty(it.keys) + "  "
-		}
-		p.all = append(p.all, it)
-	}
-	for _, it := range u.savedTabs() {
-		p.all = append(p.all, paletteItem{title: "Open " + it.title, detail: "saved tab", run: it.run})
-	}
-	for i, t := range u.core.Tabs {
-		for _, id := range t.Panes() {
-			w := u.core.Panes[id]
-			p.all = append(p.all, paletteItem{
-				title: u.core.Label(w), detail: fmt.Sprintf("window in tab %d", i+1),
-				run: func(u *UI) { u.focusPane(id) },
-			})
-		}
-	}
-	p.filter()
-	return p
+	everything bool // it is the search of ⌘P
+	loaded     bool // or on its way, for what is on the disk
+	line       int  // to open a file at
+	search     func(string)
 }
 
 func (p *palette) field() *field { return p.input }
@@ -270,18 +230,29 @@ func (p *palette) filter() {
 		score int
 	}
 	var list []scored
-	q := strings.ToLower(strings.ReplaceAll(p.input.text(), " ", ""))
+	typed := p.query()
+	q := strings.ToLower(typed)
+	only := p.everything && p.onlyCommands()
 	for _, it := range p.all {
-		if s, ok := fuzzy(q, it.title); ok {
+		if only && it.kind < kindProject && (it.kind != kindPlugin || it.id == "") {
+			continue
+		}
+		if s, ok := it.score(q); ok {
 			list = append(list, scored{it, s})
 		}
 	}
-	if q != "" {
-		sort.SliceStable(list, func(i, j int) bool { return list[i].score > list[j].score })
-	}
+	sort.SliceStable(list, func(i, j int) bool {
+		if q == "" {
+			return p.everything && list[i].kind < list[j].kind
+		}
+		return list[i].score > list[j].score
+	})
 	p.shown, p.sel, p.top = p.shown[:0:0], 0, 0
 	for _, s := range list[:min(len(list), 200)] {
 		p.shown = append(p.shown, s.paletteItem)
+	}
+	if p.everything && !only && len(q) > 1 {
+		p.shown = append(p.shown, paletteItem{kind: kindCommand, detail: "text", title: "Search “" + typed + "” inside the files", run: func(*UI) { p.search(typed) }})
 	}
 }
 
@@ -329,10 +300,8 @@ func (p *palette) key(u *UI, chord string) bool {
 		p.sel = max(p.sel-1, 0)
 	case "enter":
 		p.pick(u, p.sel)
-	case "cmd+p", "shift+cmd+p":
-		u.closeOverlay()
 	default:
-		return false
+		return p.scope(u, chord)
 	}
 	return true
 }
@@ -379,9 +348,15 @@ func (p *palette) draw(u *UI) {
 			right -= u.dp(20)
 		}
 		side := it.keys + it.detail
+		if side == "" && p.everything {
+			side = kindNames[it.kind]
+		}
 		right -= u.width(side, 12, sans)
 		u.str(right, y, side, 12, sans, u.t.faint, 0)
-		u.str(line.Min.X+u.dp(12), y, it.title, 13, sans, u.t.text, right-line.Min.X-u.dp(24))
+		x := u.str(line.Min.X+u.dp(12), y, it.title, 13, sans, u.t.text, right-line.Min.X-u.dp(24)) + u.dp(10)
+		if room := right - u.dp(16) - x; room > u.dp(30) {
+			u.str(x, y, it.where, 12, sans, u.t.dim, room)
+		}
 		u.hit(hit{r: line, id: id, press: func(pointer.Event, int) { p.pick(u, i) }})
 		if it.remove != nil {
 			b := u.dp(10)
