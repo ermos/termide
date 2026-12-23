@@ -215,6 +215,7 @@ type palette struct {
 	shown []paletteItem
 	sel   int
 	top   int
+	rest  float32 // of a scroll
 
 	everything bool // it is the search of ⌘P
 	loaded     bool // or on its way, for what is on the disk
@@ -327,11 +328,7 @@ func (p *palette) draw(u *UI) {
 		p.top = p.sel - rows + 1
 	}
 	u.hit(hit{r: list, id: "palette", scroll: func(e pointer.Event) {
-		if e.Scroll.Y > 0 {
-			p.top = min(p.top+1, max(0, len(p.shown)-rows))
-		} else {
-			p.top = max(p.top-1, 0)
-		}
+		p.top = min(max(p.top+rowsOf(&p.rest, e.Scroll.Y, h), 0), max(0, len(p.shown)-rows))
 		p.sel = min(max(p.sel, p.top), p.top+rows-1)
 	}})
 	for i := p.top; i < min(len(p.shown), p.top+rows); i++ {

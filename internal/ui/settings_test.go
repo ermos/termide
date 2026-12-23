@@ -3,7 +3,12 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+
+	"gioui.org/f32"
+	"gioui.org/io/pointer"
 
 	"github.com/ermos/termide/internal/config"
 )
@@ -119,5 +124,50 @@ func TestSettings(t *testing.T) {
 	d.press("cmd+,") // closes what it opened
 	if d.overlay != nil {
 		t.Error("the shortcut did not close the settings")
+	}
+}
+
+// A list never shows past its ends, not even for a frame.
+func TestScrollEnds(t *testing.T) {
+	d := newDriver(t, "")
+	d.openSettings("Shortcuts")
+	d.settle()
+	scroll := func(dy float32) {
+		at := middle(d.area("settings"))
+		d.router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse, Position: f32.Pt(float32(at.X), float32(at.Y)), Scroll: f32.Pt(0, dy)})
+		d.core.Unlock()
+		d.draw() // the next frame would hide a mistake
+		d.core.Lock()
+	}
+	rows := func() (out []rect) {
+		for _, h := range d.hits {
+			if strings.HasPrefix(h.id, "set:") {
+				out = append(out, h.r)
+			}
+		}
+		return out
+	}
+	top := rows()
+	scroll(-900)
+	if got := rows(); len(top) == 0 || !slices.Equal(got, top) {
+		t.Errorf("past the top: %v, not %v", got, top)
+	}
+	scroll(1 << 18)
+	end := rows()
+	scroll(900)
+	if got := rows(); slices.Equal(end, top) || !slices.Equal(got, end) {
+		t.Errorf("past the end: %v, not %v", got, end)
+	}
+	d.press("escape")
+
+	// Small moves add up to rows, rather than being one each.
+	d.press("cmd+p")
+	p := d.overlay.(*palette)
+	at := middle(d.area("palette"))
+	for range 10 {
+		d.step(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse, Position: f32.Pt(float32(at.X), float32(at.Y)), Scroll: f32.Pt(0, float32(d.dp(29))/5)})
+	}
+	if p.top < 1 || p.top > 2 {
+		t.Errorf("two rows moved the list by %d", p.top)
 	}
 }

@@ -418,9 +418,7 @@ func (u *UI) terminalMouse(p *core.Pane, pv *paneView, r rect, g grid, f vt.Fram
 		u.redraw()
 	}
 	h.scroll = func(e pointer.Event) {
-		pv.scroll += e.Scroll.Y / float32(g.h)
-		lines := int(pv.scroll)
-		pv.scroll -= float32(lines)
+		lines := rowsOf(&pv.scroll, e.Scroll.Y, g.h)
 		if lines == 0 {
 			return
 		}

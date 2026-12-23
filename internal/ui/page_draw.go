@@ -411,11 +411,7 @@ func (u *UI) drawSlash(d *doc, r rect) {
 	box := image.Rect(x, y, x+w, y+high)
 	u.dialog(box)
 	u.hit(hit{r: box, id: "slash", scroll: func(e pointer.Event) {
-		if e.Scroll.Y > 0 {
-			s.sel = min(s.sel+1, len(list)-1)
-		} else if e.Scroll.Y < 0 {
-			s.sel = max(s.sel-1, 0)
-		}
+		s.sel = min(max(s.sel+rowsOf(&s.rest, e.Scroll.Y, line), 0), len(list)-1)
 	}})
 	for i, k := range list[first : first+n] {
 		it := image.Rect(box.Min.X+u.dp(5), box.Min.Y+u.dp(5)+i*line, box.Max.X-u.dp(5), box.Min.Y+u.dp(5)+(i+1)*line)

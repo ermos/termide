@@ -73,26 +73,28 @@ type Page struct {
 	b *Browser
 	o Options
 
-	mu       sync.Mutex
-	target   string
-	session  string
-	closed   bool
-	info     Info
-	size     image.Point
-	mobile   bool
-	frames   []frame
-	logs     []Log
-	contexts map[int]string // their origin
-	history  []int
-	at       int
-	acted    time.Time
-	hoverAt  time.Time
-	keys     map[string]Key // held
+	mu          sync.Mutex
+	target      string
+	session     string
+	closed      bool
+	info        Info
+	size        image.Point
+	mobile      bool
+	frames      []frame
+	sent, shown int // orders of the last frame of Chrome and of the last one taken
+	logs        []Log
+	contexts    map[int]string // their origin
+	history     []int
+	at          int
+	acted       time.Time
+	hoverAt     time.Time
+	keys        map[string]Key // held
 }
 
 type frame struct {
 	image *image.RGBA
 	id    int
+	order int // they are decoded side by side, so a late one may come first
 }
 
 // Open starts to show a page. It returns at once.
@@ -409,20 +411,23 @@ func (p *Page) Frame() *image.RGBA {
 	p.mu.Lock()
 	list := p.frames
 	p.frames = nil
-	p.mu.Unlock()
-	if len(list) == 0 {
-		return nil
+	var last *image.RGBA
+	for _, f := range list {
+		if f.order > p.shown {
+			last, p.shown = f.image, f.order
+		}
 	}
+	p.mu.Unlock()
 	for _, f := range list {
 		p.do("Page.screencastFrameAck", params{"sessionId": f.id})
 	}
-	return list[len(list)-1].image
+	return last
 }
 
 // Scale is how many pixels of an image make one of CSS.
 const Scale = density
 
-func (p *Page) addFrame(data []byte, id int) {
+func (p *Page) addFrame(data []byte, id, order int) {
 	img, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil {
 		p.do("Page.screencastFrameAck", params{"sessionId": id})
@@ -430,7 +435,7 @@ func (p *Page) addFrame(data []byte, id int) {
 	}
 	out := image.NewRGBA(image.Rectangle{Max: img.Bounds().Size()})
 	draw.Draw(out, out.Rect, img, img.Bounds().Min, draw.Src)
-	p.change(func() { p.frames = append(p.frames, frame{out, id}) })
+	p.change(func() { p.frames = append(p.frames, frame{out, id, order}) })
 }
 
 // SetTheme tells the page which colors the user prefers.
@@ -458,7 +463,11 @@ func (p *Page) event(method string, data json.RawMessage) {
 			SessionID int
 		}
 		if json.Unmarshal(data, &e) == nil {
-			go p.addFrame(e.Data, e.SessionID)
+			p.mu.Lock()
+			p.sent++
+			order := p.sent
+			p.mu.Unlock()
+			go p.addFrame(e.Data, e.SessionID, order)
 		}
 	case "Page.frameStartedLoading", "Page.frameStoppedLoading":
 		var e struct{ FrameID string }
