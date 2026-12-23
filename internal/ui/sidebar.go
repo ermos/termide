@@ -15,6 +15,7 @@ import (
 	"github.com/ermos/termide/internal/core"
 	"github.com/ermos/termide/internal/files"
 	"github.com/ermos/termide/internal/git"
+	"github.com/ermos/termide/internal/web"
 )
 
 type view int
@@ -342,6 +343,14 @@ func (u *UI) fileMenu(e files.Entry, root bool) {
 		{"New file…", create("file", false)}, {"New folder…", create("folder", true)},
 		{"Open a terminal here", func() { u.core.Split(core.Col, dir, "") }},
 		{"Copy the path", func() { u.copy(e.Path) }}, {"Show in Finder", func() { reveal(e.Path) }},
+	}
+	if ext := strings.ToLower(filepath.Ext(e.Path)); e.Dir || ext == ".html" || ext == ".htm" {
+		items = append(items, menuItem{"Open as a web page", func() { u.showWeb(e.Path) }})
+	}
+	if e.Dir && web.IsPack(e.Path) {
+		items = append(items,
+			menuItem{"Install as a plugin…", func() { u.installPack(e.Path) }},
+			menuItem{"Pack as a plugin file", func() { u.packFolder(e.Path) }})
 	}
 	if !root {
 		items = append(items,

@@ -34,6 +34,7 @@ func (u *UI) portChips(p *core.Pane, x, right, y int) int {
 			u.focusPane(p.ID)
 			address := "http://localhost" + label
 			u.menu([]menuItem{
+				{"Open next to it", func() { u.showWeb(address) }},
 				{"Open in the browser", func() { openExternal(address) }},
 				{"Copy the address", func() { u.copy(address) }},
 				{"Stop " + l.Program, func() { u.stopPort(l, nil) }},

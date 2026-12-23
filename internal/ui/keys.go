@@ -67,6 +67,7 @@ func init() {
 		{"Command palette", "shift+cmd+p", func(u *UI) { u.toggle(newPalette(u, false)) }},
 		{"Open file…", "cmd+p", func(u *UI) { u.toggle(newPalette(u, true)) }},
 		{"Ports in use…", "", (*UI).openPorts},
+		{"Open a web page or a folder…", "cmd+o", (*UI).openWeb},
 		{"Markdown: page or source", "shift+cmd+v", (*UI).cycleMarkdown},
 		{"New Markdown file…", "", (*UI).newMarkdown},
 		{"New tab", "cmd+t", func(u *UI) { u.input = nil; u.core.OpenTab("", "") }},
@@ -124,6 +125,7 @@ func init() {
 		{"Project settings (.termide.yaml)", "", (*UI).projectSettings},
 		{"Plugins…", "", func(u *UI) { u.openSettings("Plugins") }},
 		{"New plugin…", "", (*UI).newPlugin},
+		{"New web plugin…", "", (*UI).newWebPlugin},
 		{"Remove this worktree…", "", (*UI).removeWorktree},
 		{"Quit", "cmd+q", (*UI).Quit},
 	}
@@ -238,6 +240,8 @@ func (u *UI) key(e key.Event) {
 		return
 	}
 	if e.State != key.Press {
+		u.flushText()
+		u.webRelease(e)
 		return
 	}
 	u.flushText()
@@ -249,7 +253,7 @@ func (u *UI) key(e key.Event) {
 		u.overlayKey(chord)
 		return
 	}
-	if u.markdownKey(chord) {
+	if u.markdownKey(chord) || u.webKey(chord) {
 		return
 	}
 	c := u.commandFor(chord)
@@ -287,6 +291,8 @@ func (u *UI) key(e key.Event) {
 	}
 	if p = u.typist(); p.Kind == core.Editor {
 		u.editorKey(p, chord)
+	} else if p.Kind == core.Web {
+		u.webPress(p, e, chord)
 	} else if p.Kind == core.Terminal {
 		u.terminalKey(p, e, chord)
 	}
@@ -313,6 +319,8 @@ func (u *UI) text(s string, pasted bool) {
 	case p == nil:
 	case p.Kind == core.Editor:
 		u.editorText(p, s, pasted)
+	case p.Kind == core.Web:
+		u.webText(p, s, pasted)
 	case p.Session == nil:
 	case pasted:
 		u.send(p, p.Screen.EncodePaste(s))

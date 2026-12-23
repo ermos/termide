@@ -1,0 +1,8 @@
+{
+  "name": "Calculator",
+  "description": "Four operations, with the keyboard or the mouse.",
+  "key": "alt+cmd+c",
+  "place": "float",
+  "width": 300,
+  "height": 420
+}

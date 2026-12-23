@@ -127,6 +127,31 @@ a Markdown file or a note: it is kept in `~/.termide/images` and its link is wri
 you. In a terminal or another file, a pasted screenshot gives its path, which Claude
 opens as an image. Removing the link leaves the image in the folder.
 
+## Web pages
+
+⌘O shows a web page in a window: an address such as `localhost:3000`, a folder or an HTML
+file. `termide web`, or `termide web dist`, does it from a terminal. A folder menu in the
+sidebar has it too, and so does the menu of a port.
+
+A folder is served by a small HTTP server that Termide starts for it. It shows
+`index.html`, or the list of the files if there is none, and the page loads again when a
+file it uses changes. The server only answers this machine, only reads, and leaves out
+hidden files such as `.env` and links that lead out of the folder.
+
+| Keys | Action |
+| --- | --- |
+| ⌘L | Go to another address |
+| ⌘R | Reload |
+| ⌘[, ⌘] | Back, forward |
+| Right click | Console, phone and tablet sizes, open in your browser |
+
+Errors of the page are counted next to its address. Click them to see the console.
+
+Pages are drawn by the Google Chrome that is installed, or by Chromium, Brave or Edge,
+which runs without a window. It has its own profile in `~/.termide/web`: your sessions and
+extensions are not there. `TERMIDE_CHROME` gives the path of another one. Downloads, and
+the panels to pick a date or a color, do not work in these windows.
+
 ## Notes
 
 ⌘N opens the list of the notes on the right, the last one written first. Each tab has its
@@ -175,7 +200,13 @@ you ask. You are asked again when the file changes, unless you saved it in Termi
 ## Plugins
 
 Lua files in `~/.termide/plugins` add commands, shortcuts and texts in the status bar, run
-programs in windows and react to what happens. See [docs/plugins.md](docs/plugins.md).
+programs in windows and react to what happens.
+
+A plugin can also be a web page: HTML, CSS, JavaScript and images, in a folder or packed in
+a single `.termide` file that installs when you open it. It gets its own window, and only
+the access it asks for. [`examples/calculator`](examples/calculator) is one.
+
+See [docs/plugins.md](docs/plugins.md).
 
 ## Saved tabs
 
@@ -241,6 +272,7 @@ it runs something this way.
 | `send` | Type text or keys such as Ctrl+C |
 | `move`, `close` | Move a window to the wall, a tile, a floating window or a tab, close it |
 | `open_file` | Show a file and line in the editor |
+| `open_page` | Show a web page, a folder or an HTML file, and read its text and its console |
 | `list_notes`, `read_note` | List the notes of the tab, read one |
 | `write_note` | Create a note, add to it or replace a part of it |
 
@@ -255,7 +287,8 @@ Any other MCP client started inside a Termide terminal can use `termide mcp` too
 ## Command line
 
 Inside a Termide terminal, `termide open main.go:42` opens a file in the editor and
-`termide notify "build done"` sends a notification.
+`termide notify "build done"` sends a notification. `termide web` shows the current folder as
+a web page, and `termide pack` makes a plugin file from it.
 
 ## Settings
 
@@ -289,6 +322,7 @@ them.
 - `internal/agent` receives hooks and MCP calls on a private Unix socket and
   keeps the state of every agent.
 - `internal/core` holds tabs, windows and what agents may do with them.
+- `internal/web` drives Chrome over the DevTools protocol, serves folders and packs web plugins.
 - `internal/plugin` runs plugins with [GopherLua](https://github.com/yuin/gopher-lua).
 - `internal/ui` draws everything with [Gio](https://gioui.org).
 - `internal/edit`, `internal/git` and `internal/files` back the editor and the

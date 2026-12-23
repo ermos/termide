@@ -154,6 +154,7 @@ func (u *UI) applyConfig() error {
 	c := &u.core.Config
 	u.t = presetOf(c.Theme).with(c.Colors)
 	u.core.SetColors(rgb(u.t.text), rgb(u.t.term))
+	u.core.SetPageTheme(u.webTheme())
 	for _, d := range u.docs {
 		d.colored = -1
 	}
@@ -566,6 +567,7 @@ func (u *UI) watch() {
 		return
 	}
 	dirs := append(u.openDirs(), u.core.Store.PluginsDir())
+	dirs = append(dirs, u.plugins.Dirs...)
 	if u.project != nil {
 		dirs = append(dirs, u.project.Dir)
 	}

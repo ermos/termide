@@ -168,6 +168,10 @@ func (u *UI) drawWindow(t *core.Tab, id string, target rect, f *core.Float) {
 			u.drawWall(t, pv, body, focused)
 			return
 		}
+		if p.Kind == core.Web {
+			u.drawWeb(p, pv, body, focused)
+			return
+		}
 		if h := u.footer(p, body); h > 0 {
 			body.Max.Y -= h
 		}
@@ -353,6 +357,10 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 		return
 	}
 
+	if p.Kind == core.Web && p.App == "" {
+		u.drawAddress(p, x, right, y, focused)
+		return
+	}
 	x = u.stateMark(p, x, y)
 	name := u.core.Label(p)
 	if u.isNotes(p) && p.Name == "" {
@@ -394,7 +402,7 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 func (u *UI) stateMark(p *core.Pane, x, y int) int {
 	mid := x + u.dp(4)
 	switch {
-	case p.Kind == core.WallKind:
+	case p.Kind == core.WallKind, p.Kind == core.Web:
 		return x
 	case p.Kind == core.Editor:
 		if p.Active < len(p.Files) {
@@ -696,6 +704,9 @@ func (u *UI) windowMenu(p *core.Pane, floating bool) {
 	if p.Kind == core.Terminal {
 		items = append(items, menuItem{"Put in the wall\t⌘M", func() { u.core.ToWall(p.ID) }})
 	}
+	if p.Kind == core.Web && p.Page != nil {
+		items = append(u.webMenu(p, p.Page.Info()), items...)
+	}
 	items = append(items,
 		menuItem{"Close\t⌘W", func() { u.closePane(p) }},
 	)
@@ -710,6 +721,11 @@ func (u *UI) tabName(t *core.Tab) string {
 	}
 	for _, id := range append([]string{t.Focus}, t.Panes()...) {
 		if p := u.core.Panes[id]; p != nil && p.Kind == core.Terminal && p.Owner == "" {
+			return u.core.Label(p)
+		}
+	}
+	for _, id := range t.Panes() {
+		if p := u.core.Panes[id]; p != nil && p.Kind == core.Web {
 			return u.core.Label(p)
 		}
 	}

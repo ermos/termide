@@ -55,6 +55,7 @@ type paneView struct {
 	link     link
 	cam      int // of a wall, the selected window
 	wall     int // and how many columns it has
+	web      webView
 }
 
 func (u *UI) paneView(id string) *paneView {

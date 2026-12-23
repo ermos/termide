@@ -98,7 +98,7 @@ var publicOnly = func(_, address string, _ syscall.RawConn) error {
 	return nil
 }
 
-var web = http.Client{
+var client = http.Client{
 	Timeout: 20 * time.Second,
 	Transport: &http.Transport{
 		DialContext: (&net.Dialer{Timeout: 10 * time.Second, Control: func(network, address string, c syscall.RawConn) error {
@@ -109,7 +109,7 @@ var web = http.Client{
 }
 
 func fetch(src string) ([]byte, error) {
-	res, err := web.Get(src)
+	res, err := client.Get(src)
 	if err != nil {
 		return nil, err
 	}
