@@ -15,18 +15,28 @@ import (
 	"github.com/ermos/termide/internal/agent"
 	"github.com/ermos/termide/internal/core"
 	"github.com/ermos/termide/internal/ui"
+	"github.com/ermos/termide/internal/web"
 )
 
 func main() {
 	if len(os.Args) > 1 {
 		var err error
 		switch os.Args[1] {
-		case "hook", "open", "notify":
+		case "hook", "open", "web", "notify":
 			err = agent.RunCLI(os.Args[1:], os.Stdin, os.Stdout)
+		case "pack":
+			dir := "."
+			if len(os.Args) > 2 {
+				dir = os.Args[2]
+			}
+			var path string
+			if path, err = web.Build(dir, "."); err == nil {
+				fmt.Println(path)
+			}
 		case "mcp":
 			err = agent.ServeMCP(context.Background())
 		default:
-			err = fmt.Errorf("unknown command %q, use open, notify or mcp", os.Args[1])
+			err = fmt.Errorf("unknown command %q, use open, web, pack, notify or mcp", os.Args[1])
 		}
 		exitOn(err)
 		return

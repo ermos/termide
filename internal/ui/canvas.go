@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image"
+	"math"
 	"strings"
 
 	"gioui.org/f32"
@@ -295,6 +296,8 @@ const (
 	iconSaved
 	iconSidebar
 	iconBack
+	iconForward
+	iconReload
 	iconSettings
 )
 
@@ -318,6 +321,16 @@ func (u *UI) icon(k icon, r rect, c rgba) {
 		u.stroke(c, 1.3, pt(-0.4, -0.8), pt(0.4, 0), pt(-0.4, 0.8))
 	case iconBack:
 		u.stroke(c, 1.3, pt(0.4, -0.8), pt(-0.4, 0), pt(0.4, 0.8))
+	case iconForward:
+		u.stroke(c, 1.3, pt(-0.4, -0.8), pt(0.4, 0), pt(-0.4, 0.8))
+	case iconReload:
+		var arc []f32.Point
+		for i := range 13 {
+			a := -0.25*math.Pi + float64(i)/12*1.6*math.Pi
+			arc = append(arc, pt(float32(math.Cos(a)*1.1), float32(math.Sin(a)*1.1)))
+		}
+		u.stroke(c, 1.2, arc...)
+		u.stroke(c, 1.2, pt(0.85, -1.5), pt(0.85, -0.75), pt(0.1, -0.75))
 	case iconExpand:
 		u.stroke(c, 1.2, pt(-0.7, -0.3), pt(0, -1), pt(0.7, -0.3))
 		u.stroke(c, 1.2, pt(-0.7, 0.3), pt(0, 1), pt(0.7, 0.3))

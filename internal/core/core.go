@@ -22,6 +22,7 @@ import (
 	"github.com/ermos/termide/internal/shell"
 	"github.com/ermos/termide/internal/term"
 	"github.com/ermos/termide/internal/vt"
+	"github.com/ermos/termide/internal/web"
 )
 
 const (
@@ -41,6 +42,7 @@ const (
 	Terminal Kind = "term"
 	Editor   Kind = "editor"
 	WallKind Kind = "wall"
+	Web      Kind = "web"
 )
 
 // File is an entry of an editor window. Diffs are shown against Base.
@@ -64,6 +66,10 @@ type Pane struct {
 	Files  []File `json:"files,omitempty"`
 	Active int    `json:"active,omitempty"`
 	Resume string `json:"resume,omitempty"` // command that brings the agent back
+	URL    string `json:"url,omitempty"`    // of a web window, only its path within Site
+	Site   string `json:"site,omitempty"`   // folder that it shows
+	App    string `json:"app,omitempty"`    // plugin that it shows
+	Device string `json:"device,omitempty"` // whose size it has
 
 	Title    string        `json:"-"`
 	Session  *term.Session `json:"-"`
@@ -76,6 +82,8 @@ type Pane struct {
 	Hint     *vt.Command   `json:"-"` // last failure, until dismissed
 	Taken    *Listener     `json:"-"` // who holds the port that Hint is about
 	Agent    *agent.Agent  `json:"-"`
+	Page     *web.Page     `json:"-"` // started when it is first shown
+	Pack     *web.Pack     `json:"-"` // that Page shows
 	commands int
 	kept     bool // the user touched it, so it is not tidied away
 	typing   bool // its agent left a line to be completed
@@ -184,11 +192,19 @@ type Core struct {
 	OnAgent    func(a agent.Agent)               // its status changed
 	OnNote     func(path string) error           // before and after an agent uses a note
 	Say        func(message string)
+	OnPack     func(path string)                                               // an agent or a command shows a plugin
+	Packs      func(id string) *web.Pack                                       // the plugins made of web files
+	PackCall   func(p *Pane, method string, args json.RawMessage) (any, error) // without the lock
 
 	Focused   bool
 	LastAgent string
 
-	fg, bg    [3]uint8 // of terminals
+	browser   *web.Browser
+	sites     map[string]*web.Site // by folder
+	pages     map[string]*web.Page // by window
+	dark      bool
+	palette   map[string]string // for plugins
+	fg, bg    [3]uint8          // of terminals
 	dataDir   string
 	socket    string
 	shell     *shell.Integration
@@ -221,6 +237,9 @@ func New(dataDir, home, bin string) (*Core, error) {
 		socket: filepath.Join(os.TempDir(), fmt.Sprintf("termide-%d.sock", os.Getpid())),
 		Redraw: func() {}, Alert: func(string, string) {}, Attention: func(int, bool) {},
 		Clipboard: func([]byte) {}, OnActivity: func() {}, OnCommand: func(string, vt.Command) {}, OnAgent: func(agent.Agent) {}, Say: func(string) {}, Focused: true,
+		browser: web.NewBrowser(filepath.Join(dataDir, "web")), sites: map[string]*web.Site{}, pages: map[string]*web.Page{},
+		OnPack: func(string) {}, Packs: func(string) *web.Pack { return nil },
+		PackCall: func(*Pane, string, json.RawMessage) (any, error) { return nil, errors.New("there are no plugins") },
 	}
 	c.Config, err = c.Store.Load(home)
 	c.terms = term.NewManager(c.callbacks())
@@ -254,6 +273,13 @@ func (c *Core) Stop() {
 	c.Save()
 	c.saveOutputs()
 	c.closing = true
+	c.Unlock()
+	c.browser.Close()
+	c.Lock()
+	for dir, s := range c.sites {
+		s.Close()
+		delete(c.sites, dir)
+	}
 	c.Unlock()
 	c.terms.CloseAll()
 	c.server.Close()
@@ -299,6 +325,8 @@ func (c *Core) Label(p *Pane) string {
 		return p.Name
 	case p.Kind == WallKind:
 		return "Wall"
+	case p.Kind == Web:
+		return p.webLabel()
 	case p.Kind == Editor:
 		if p.Active < len(p.Files) {
 			return filepath.Base(p.Files[p.Active].Path)
@@ -1396,6 +1424,7 @@ func (c *Core) Save() {
 	if c.closing {
 		return
 	}
+	c.syncPages()
 	data, err := json.Marshal(savedState{c.Tabs, c.Active, c.Panes, c.Parked, true})
 	if err != nil || string(data) == c.saved {
 		return

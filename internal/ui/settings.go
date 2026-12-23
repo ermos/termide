@@ -15,6 +15,7 @@ import (
 	"github.com/ermos/termide/internal/config"
 	"github.com/ermos/termide/internal/core"
 	"github.com/ermos/termide/internal/plugin"
+	"github.com/ermos/termide/internal/web"
 )
 
 // settings is the window of the settings. Every change is applied and saved at once.
@@ -56,7 +57,7 @@ func init() {
 		{"Terminal", "Terminals that are already open keep their shell and history size.", (*settings).terminal},
 		{"Agents", "", (*settings).agents},
 		{"Shortcuts", "", (*settings).shortcuts},
-		{"Plugins", "Lua files of ~/.termide/plugins, loaded again when they change.", (*settings).plugins},
+		{"Plugins", "Lua files and web pages of ~/.termide/plugins, loaded again when they change.", (*settings).plugins},
 		{"Project", "Settings that a project shares with everyone who opens it.", (*settings).project},
 	}
 }
@@ -661,14 +662,23 @@ func (s *settings) plugins(u *UI) []setting {
 			note = "Off"
 		case g.Err != nil:
 			note, _, _ = strings.Cut(g.Err.Error(), "\n")
+		case g.Pack != nil:
+			if note = strings.TrimSpace(g.Pack.Description + " " + g.Pack.Asks()); note == "" {
+				note = "Web page, without access to your terminals"
+			}
 		case note == "":
 			note = "No command"
 		}
-		open := func() { u.closeOverlay(); u.openFile(g.Path, 0) }
+		label, open := "Edit", func() { u.closeOverlay(); u.openFile(g.Path, 0) }
+		if info, err := os.Stat(g.Path); err == nil && info.IsDir() {
+			open = func() { u.closeOverlay(); u.openFile(filepath.Join(g.Path, web.ManifestFile), 0) }
+		} else if filepath.Ext(g.Path) == web.PackExt {
+			label, open = "Show", func() { reveal(g.Path) }
+		}
 		flip := func() { s.flipPlugin(u, g) }
 		rows = append(rows, setting{id: "plugin:" + g.Name, title: g.Name, note: note, run: flip, step: func(int) { flip() }, draw: func(right, y int) int {
 			x := u.toggleSwitch(right, y, !g.Off)
-			x = s.smallButton(u, x-u.dp(12), y, "plugin-open:"+g.Name, "Edit", open)
+			x = s.smallButton(u, x-u.dp(12), y, "plugin-open:"+g.Name, label, open)
 			if g.Err != nil && !g.Off {
 				u.dot(x-u.dp(8), y, 6, u.t.failed)
 				x -= u.dp(16)
@@ -677,10 +687,11 @@ func (s *settings) plugins(u *UI) []setting {
 		}})
 	}
 	if len(rows) == 0 {
-		rows = append(rows, setting{id: "plugin-none", title: "No plugin yet", note: "One adds commands, shortcuts and texts in the status bar, in a few lines of Lua."})
+		rows = append(rows, setting{id: "plugin-none", title: "No plugin yet", note: "One adds commands, shortcuts and texts in the status bar, in Lua or as a web page."})
 	}
 	return append(rows,
-		setting{id: "plugin-new", title: "New plugin…", run: func() { u.closeOverlay(); u.newPlugin() }},
+		setting{id: "plugin-new", title: "New plugin in Lua…", run: func() { u.closeOverlay(); u.newPlugin() }},
+		setting{id: "plugin-new-web", title: "New plugin as a web page…", run: func() { u.closeOverlay(); u.newWebPlugin() }},
 		setting{id: "plugin-folder", title: "Show the folder in the Finder", run: func() {
 			dir := u.core.Store.PluginsDir()
 			if err := os.MkdirAll(dir, 0o700); err != nil {

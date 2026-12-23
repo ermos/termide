@@ -12,6 +12,7 @@ import (
 	"github.com/ermos/termide/internal/agent"
 	"github.com/ermos/termide/internal/term"
 	"github.com/ermos/termide/internal/vt"
+	"github.com/ermos/termide/internal/web"
 )
 
 const (
@@ -37,13 +38,15 @@ func (c *Core) handleRequest(r agent.Request) (agent.Response, error) {
 		go c.Notify("Termide", r.Message)
 	case "open":
 		return c.controlOpen(caller, r)
+	case "web":
+		return c.controlWeb(caller, r)
 	case "run":
 		return c.controlRun(caller, r)
 	case "list":
 		out := agent.Response{Windows: []agent.Window{}}
 		for _, t := range c.Subs(c.TabOf(caller.ID)) {
 			for _, id := range t.Panes() {
-				if p := c.Panes[id]; p != nil && p.Kind == Terminal && p != caller {
+				if p := c.Panes[id]; p != nil && (p.Kind == Terminal || p.Kind == Web) && p != caller {
 					out.Windows = append(out.Windows, c.describe(p, caller, 0))
 				}
 			}
@@ -58,6 +61,9 @@ func (c *Core) handleRequest(r agent.Request) (agent.Response, error) {
 		if err != nil {
 			return agent.Response{}, err
 		}
+		if p.Kind == Web {
+			return c.readPage(p, caller, r.Lines)
+		}
 		if r.Kind == "wait" {
 			if p, err = c.wait(p.ID, r.Text, r.Timeout); err != nil {
 				return agent.Response{}, err
@@ -68,6 +74,9 @@ func (c *Core) handleRequest(r agent.Request) (agent.Response, error) {
 		p, err := c.owned(caller, r.Window)
 		if err != nil {
 			return agent.Response{}, err
+		}
+		if p.Kind == Web {
+			return agent.Response{}, errors.New("this window shows a web page, it takes no text")
 		}
 		return c.controlSend(p, caller, r)
 	case "move":
@@ -90,7 +99,7 @@ func (c *Core) handleRequest(r agent.Request) (agent.Response, error) {
 
 func (c *Core) visible(caller *Pane, id string) (*Pane, error) {
 	p := c.Panes[id]
-	if p == nil || p.Kind != Terminal || p.Owner != caller.ID && !c.same(id, caller.ID) {
+	if p == nil || p.Kind != Terminal && p.Kind != Web || p.Owner != caller.ID && !c.same(id, caller.ID) {
 		return nil, fmt.Errorf("there is no window %q in this tab", id)
 	}
 	return p, nil
@@ -109,6 +118,17 @@ func (c *Core) describe(p, caller *Pane, lines int) agent.Window {
 		ID: p.ID, Title: c.Label(p), Command: p.Command, CWD: p.CWD,
 		Yours: p.Owner == caller.ID, State: "idle", Place: "side",
 	}
+	if t := c.TabOf(p.ID); t != nil {
+		if t.OnWall(p.ID) {
+			w.Place = "wall"
+		} else if t.float(p.ID) != nil {
+			w.Place = "float"
+		}
+	}
+	if p.Kind == Web {
+		w.State, w.Command, w.CWD = "page", c.Address(p), p.Site
+		return w
+	}
 	cmd := p.Screen.LastCommand()
 	switch {
 	case p.Exited:
@@ -117,13 +137,6 @@ func (c *Core) describe(p, caller *Pane, lines int) agent.Window {
 		w.State = "running"
 	case cmd.Count > 0:
 		w.State, w.ExitCode = "finished", &cmd.Code
-	}
-	if t := c.TabOf(p.ID); t != nil {
-		if t.OnWall(p.ID) {
-			w.Place = "wall"
-		} else if t.float(p.ID) != nil {
-			w.Place = "float"
-		}
 	}
 	if lines > 0 {
 		// The output of a command is more useful than the prompts around it.
@@ -152,6 +165,11 @@ func (c *Core) controlOpen(caller *Pane, r agent.Request) (agent.Response, error
 		return agent.Response{}, err
 	} else if !info.Mode().IsRegular() {
 		return agent.Response{}, fmt.Errorf("%s is not a file", path)
+	}
+	if web.IsPack(path) {
+		c.OnPack(path)
+		c.Redraw()
+		return agent.Response{}, nil
 	}
 	t := c.TabOf(caller.ID)
 	c.reveal(t, func() { c.OpenFile(t, File{Path: path}) })
@@ -242,6 +260,9 @@ func (c *Core) move(p, caller *Pane, place Place) error {
 	}
 	switch place {
 	case OnWall, "shelf": // which hid windows from the user
+		if p.Kind == Web {
+			return errors.New("a web page does not go in the wall, use side, float or tab")
+		}
 		if home.OnWall(p.ID) {
 			return nil
 		}
@@ -273,7 +294,7 @@ func (c *Core) attach(t *Tab, agentPane, pane string) {
 	t.Zoom = false
 	var side []string
 	for _, id := range t.Root.Panes() {
-		if p := c.Panes[id]; p != nil && p.Owner == agentPane {
+		if p := c.Panes[id]; p != nil && p.Owner == agentPane && p.Kind == Terminal {
 			side = append(side, id)
 		}
 	}

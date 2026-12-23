@@ -15,6 +15,7 @@ func newCore(t *testing.T) *Core {
 	t.Helper()
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	t.Setenv("HOME", home)
+	t.Setenv("HISTFILE", "/dev/null") // of bash, for the same reason as below
 	// A shell that writes its history while it ends would disturb TempDir.
 	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte("unset HISTFILE\n"), 0o644); err != nil {
 		t.Fatal(err)

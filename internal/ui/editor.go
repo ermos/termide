@@ -17,6 +17,7 @@ import (
 	"github.com/ermos/termide/internal/edit"
 	"github.com/ermos/termide/internal/files"
 	"github.com/ermos/termide/internal/git"
+	"github.com/ermos/termide/internal/web"
 )
 
 const (
@@ -88,6 +89,10 @@ func (u *UI) openFile(path string, line int) {
 		u.gotos[path] = line
 	}
 	u.input = nil
+	if filepath.Ext(path) == web.PackExt && web.IsPack(path) {
+		u.installPack(path)
+		return
+	}
 	if t := u.core.Tab(); t != nil && u.isNote(path) && filepath.Dir(path) == u.core.NotesDir(t) {
 		u.openNote(path)
 		return

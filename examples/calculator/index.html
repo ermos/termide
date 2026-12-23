@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Calculator</title>
+<link rel="stylesheet" href="style.css">
+<output id="past"></output>
+<output id="now" aria-live="polite">0</output>
+<main>
+  <button data-key="c" class="soft" aria-label="Clear">C</button>
+  <button data-key="Backspace" class="soft" aria-label="Delete the last digit">⌫</button>
+  <button data-key="%" class="soft" aria-label="Percent">%</button>
+  <button data-key="/" class="soft" aria-label="Divide">÷</button>
+  <button data-key="7">7</button><button data-key="8">8</button><button data-key="9">9</button>
+  <button data-key="*" class="soft" aria-label="Multiply">×</button>
+  <button data-key="4">4</button><button data-key="5">5</button><button data-key="6">6</button>
+  <button data-key="-" class="soft" aria-label="Subtract">−</button>
+  <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button>
+  <button data-key="+" class="soft" aria-label="Add">+</button>
+  <button data-key="0" class="wide">0</button><button data-key=".">.</button>
+  <button data-key="Enter" class="main" aria-label="Equals">=</button>
+</main>
+<script type="module" src="calculator.js"></script>
+</html>

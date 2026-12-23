@@ -1,4 +1,4 @@
-// Package plugin runs the Lua scripts that extend Termide.
+// Package plugin loads what extends Termide: Lua scripts and web pages.
 package plugin
 
 import (
@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,8 @@ import (
 	"time"
 
 	lua "github.com/yuin/gopher-lua"
+
+	"github.com/ermos/termide/internal/web"
 )
 
 const (
@@ -22,6 +25,7 @@ const (
 	callTime  = 500 * time.Millisecond
 	execTime  = 60 * time.Second
 	maxOutput = 1 << 20
+	maxFiles  = 3000 // looked at in a package to see changes
 )
 
 // Events that plugins can follow.
@@ -29,8 +33,12 @@ var Events = []string{"command_finished", "agent_status", "project_changed"}
 
 // Window describes a terminal to plugins.
 type Window struct {
-	ID, Title, CWD, Command, Agent string
-	Running                        bool
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	CWD     string `json:"cwd"`
+	Command string `json:"command"`
+	Agent   string `json:"agent"`
+	Running bool   `json:"running"`
 }
 
 // RunOptions tells how to run a command in a window.
@@ -48,6 +56,8 @@ type Host interface {
 	Windows() []Window
 	Focused() (Window, bool)
 	Open(path string, line int)
+	Show(p *web.Pack)                                      // a plugin made of web files
+	Tell(p *web.Pack, event string, fields map[string]any) // the same
 	Copy(text string)
 	Root() string
 	Chord(keys string) (string, error)
@@ -66,7 +76,7 @@ type handler struct {
 	fn    *lua.LFunction
 }
 
-// Plugin is a script and what it registered.
+// Plugin is a script and what it registered, or a package of web files.
 type Plugin struct {
 	Name, Path string
 	Err        error // the last one
@@ -77,6 +87,8 @@ type Plugin struct {
 	m          *Manager
 	closed     bool
 	Off        bool // turned off by the user
+	Pack       *web.Pack
+	print      string // of the files of Pack
 }
 
 // Manager holds the plugins of a folder.
@@ -86,6 +98,7 @@ type Manager struct {
 	dir     string
 	print   string // of the files that are loaded
 	off     []string
+	Dirs    []string // of the plugins, to follow their changes
 }
 
 // New prepares the plugins of a folder. Refresh loads them.
@@ -100,7 +113,50 @@ func (m *Manager) Fingerprint() string {
 			fmt.Fprintf(&b, "%s %d %d\n", path, info.ModTime().UnixNano(), info.Size())
 		}
 	}
+	for _, path := range m.packs() {
+		stamp, _ := survey(path)
+		b.WriteString(stamp)
+	}
 	return b.String()
+}
+
+// packs lists the plugins made of web files.
+func (m *Manager) packs() []string {
+	entries, _ := os.ReadDir(m.dir)
+	var out []string
+	for _, e := range entries {
+		if path := filepath.Join(m.dir, e.Name()); e.Name()[0] != '.' && e.Name() != "lib" && web.IsPack(path) {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+// survey returns what changes with the files of a package, and its folders.
+func survey(path string) (string, []string) {
+	var b strings.Builder
+	var dirs []string
+	n := 0
+	_ = filepath.WalkDir(path, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if file != path && (d.Name()[0] == '.' || d.Name() == "node_modules") {
+				return fs.SkipDir
+			}
+			dirs = append(dirs, file)
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			fmt.Fprintf(&b, "%s %d %d\n", file, info.ModTime().UnixNano(), info.Size())
+		}
+		if n++; n > maxFiles {
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return b.String(), dirs
 }
 
 // Refresh loads the plugins again if their files changed.
@@ -122,13 +178,17 @@ func (m *Manager) TurnOff(names []string) {
 }
 
 func (m *Manager) load() {
+	old := map[string]*Plugin{}
 	for _, p := range m.Plugins {
+		if p.Pack != nil {
+			old[p.Path] = p
+		}
 		p.closed = true
 		if p.state != nil {
 			p.state.Close()
 		}
 	}
-	m.Plugins = nil
+	m.Plugins, m.Dirs = nil, nil
 	list, _ := filepath.Glob(filepath.Join(m.dir, "*.lua"))
 	sort.Strings(list)
 	for _, path := range list {
@@ -139,6 +199,71 @@ func (m *Manager) load() {
 		m.Plugins = append(m.Plugins, p)
 		if p.Off = slices.Contains(m.off, p.Name); !p.Off {
 			p.start()
+		}
+	}
+	for _, path := range m.packs() {
+		m.loadPack(path, old[path])
+		delete(old, path)
+	}
+	for _, p := range old {
+		p.Pack.Close()
+	}
+}
+
+func (m *Manager) loadPack(path string, was *Plugin) {
+	print, dirs := survey(path)
+	m.Dirs = append(m.Dirs, dirs...)
+	p := &Plugin{Name: strings.TrimSuffix(filepath.Base(path), web.PackExt), Path: path, m: m, print: print}
+	m.Plugins = append(m.Plugins, p)
+	if was != nil && was.print == print {
+		p.Pack, p.status = was.Pack, was.status // or its windows would start over
+	} else {
+		if was != nil {
+			was.Pack.Close()
+		}
+		if p.Pack, p.Err = web.OpenPack(path); p.Err != nil {
+			p.fail(p.Err)
+			return
+		}
+	}
+	for _, o := range m.Plugins[:len(m.Plugins)-1] {
+		if o.Pack != nil && o.Pack.ID() == p.Pack.ID() {
+			p.Pack.Close()
+			p.Pack = nil
+			p.fail(fmt.Errorf("another plugin has the name %s", o.Name))
+			return
+		}
+	}
+	p.Name = p.Pack.Name
+	if p.Off = slices.Contains(m.off, p.Name); p.Off {
+		p.status = ""
+		return
+	}
+	c := Command{Name: p.Name, Plugin: p.Pack.ID(), Run: func() { m.host.Show(p.Pack) }}
+	if p.Pack.Key != "" {
+		var err error
+		if c.Keys, err = m.host.Chord(p.Pack.Key); err != nil {
+			p.fail(err)
+		}
+	}
+	p.commands = []Command{c}
+}
+
+// Pack returns a plugin made of web files that is on, or nil.
+func (m *Manager) Pack(id string) *web.Pack {
+	for _, p := range m.Plugins {
+		if p.Pack != nil && !p.Off && p.Pack.ID() == id {
+			return p.Pack
+		}
+	}
+	return nil
+}
+
+// SetStatus shows a text of such a plugin in the status bar.
+func (m *Manager) SetStatus(pack *web.Pack, text string) {
+	for _, p := range m.Plugins {
+		if p.Pack == pack {
+			p.status, _, _ = strings.Cut(text, "\n")
 		}
 	}
 }
@@ -166,6 +291,9 @@ func (m *Manager) Status() []string {
 // Emit tells the plugins that something happened.
 func (m *Manager) Emit(event string, fields map[string]any) {
 	for _, p := range m.Plugins {
+		if p.Pack != nil && !p.Off && p.Pack.Can("windows") {
+			m.host.Tell(p.Pack, event, fields)
+		}
 		for _, h := range slices.Clone(p.handlers) {
 			if h.event == event {
 				p.call(h.fn, p.table(fields))
@@ -396,24 +524,37 @@ func (p *Plugin) exec(L *lua.LState) int {
 	fn := L.OptFunction(2, nil)
 	dir := p.m.host.Root()
 	p.m.host.Async(func() func() {
-		ctx, cancel := context.WithTimeout(context.Background(), execTime)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, lookPath(argv[0]), argv[1:]...)
-		cmd.Dir, cmd.Env, cmd.WaitDelay = dir, append(os.Environ(), "PATH="+searchPath()), time.Second
-		var out, errs capped
-		cmd.Stdout, cmd.Stderr = &out, &errs
-		err := cmd.Run()
-		code := cmd.ProcessState.ExitCode() // -1 if it did not start or was stopped
-		if err != nil && code < 0 {
-			errs.WriteString(err.Error())
-		}
+		r := Exec(dir, argv)
 		return func() {
 			if fn != nil && !p.closed {
-				p.call(fn, p.table(map[string]any{"code": code, "out": out.String(), "err": errs.String()}))
+				p.call(fn, p.table(map[string]any{"code": r.Code, "out": r.Out, "err": r.Err}))
 			}
 		}
 	})
 	return 0
+}
+
+// Result is that of a program that ran out of sight.
+type Result struct {
+	Code int    `json:"code"`
+	Out  string `json:"out"`
+	Err  string `json:"err"`
+}
+
+// Exec runs a program out of sight, for a limited time.
+func Exec(dir string, argv []string) Result {
+	ctx, cancel := context.WithTimeout(context.Background(), execTime)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, lookPath(argv[0]), argv[1:]...)
+	cmd.Dir, cmd.Env, cmd.WaitDelay = dir, append(os.Environ(), "PATH="+searchPath()), time.Second
+	var out, errs capped
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	err := cmd.Run()
+	code := cmd.ProcessState.ExitCode() // -1 if it did not start or was stopped
+	if err != nil && code < 0 {
+		errs.WriteString(err.Error())
+	}
+	return Result{code, out.String(), errs.String()}
 }
 
 // capped keeps the start of an output.

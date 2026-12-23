@@ -39,7 +39,8 @@ type Request struct {
 	Keys    []string `json:"keys,omitempty"`
 	Lines   int      `json:"lines,omitempty"`
 	Timeout int      `json:"timeout,omitempty"`
-	Old     string   `json:"old,omitempty"` // text that Text replaces in a note
+	Old     string   `json:"old,omitempty"`   // text that Text replaces in a note
+	Owned   bool     `json:"owned,omitempty"` // the window belongs to the agent
 }
 
 type Response struct {
@@ -62,7 +63,7 @@ type Window struct {
 	Title    string `json:"title"`
 	Command  string `json:"command,omitempty"`
 	CWD      string `json:"cwd,omitempty"`
-	State    string `json:"state" jsonschema:"running, finished (see exit_code), idle or exited"`
+	State    string `json:"state" jsonschema:"running, finished (see exit_code), idle, exited, or page for a web page"`
 	ExitCode *int   `json:"exit_code,omitempty"`
 	Place    string `json:"place"`
 	Yours    bool   `json:"yours" jsonschema:"whether you opened it; other windows are read only"`
@@ -167,6 +168,14 @@ func RunCLI(args []string, stdin io.Reader, stdout io.Writer) error {
 			return nil
 		}
 		req.Hook = raw
+	case "web":
+		req.Path, req.Place = ".", "side"
+		if len(args) > 1 {
+			req.Path = args[1]
+		}
+		if dir, err := os.Getwd(); err == nil {
+			req.CWD = dir
+		}
 	case "open":
 		if len(args) < 2 {
 			return errors.New("usage: termide open <file>[:line]")

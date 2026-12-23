@@ -18,6 +18,7 @@ Use "run" instead of your built-in shell for every program: scripts, builds, tes
 - "run" returns immediately with a window id unless you pass wait_seconds. For a server, run it, then "wait" for the text that says it is ready.
 - Reuse a finished window by passing its id to "run" instead of opening a new one.
 - Windows show the user what you do, so give them short, clear titles.
+- After a change to a web page or application, show it with "open_page" and read its console.
 - Close windows that are no longer useful, and leave servers the user needs running.
 
 Notes are Markdown pages that this tab shares with the user, who opens them with ⌘N. Write there everything meant for the user to read or keep: notes, plans, to-do lists, summaries, reports, ideas. Do not create loose files for that. Give each subject its own note with a short, clear name, look at "list_notes" before starting another one, and begin a new note with a "# " heading. Tick a task by replacing its "- [ ]" with "- [x]". Leave what the user wrote as it is unless they ask.`
@@ -62,6 +63,12 @@ type moveInput struct {
 type openInput struct {
 	Path string `json:"path"`
 	Line int    `json:"line,omitempty"`
+}
+
+type webInput struct {
+	Page  string `json:"page" jsonschema:"address such as localhost:3000, or path of a folder or an HTML file, which a small server then serves"`
+	Place string `json:"place,omitempty" jsonschema:"side (default), float or tab"`
+	Lines int    `json:"lines,omitempty" jsonschema:"lines of the page and of its console to return, 80 by default"`
 }
 
 type noteInput struct {
@@ -111,6 +118,9 @@ func newMCP() *mcp.Server {
 	})
 	tool(s, "open_file", "Show a file to the user in the editor, at a line.", nil, func(in openInput) Request {
 		return Request{Kind: "open", Path: in.Path, Line: in.Line}
+	})
+	tool(s, "open_page", "Show a web page to the user in a window drawn by Chrome, and return its text with its console, errors included. Use it to show and check what you build for the web. A folder is served as it is, and its pages load again when their files change. Opening the same page again loads it again; \"read\" returns what it says now.", nil, func(in webInput) Request {
+		return Request{Kind: "web", Path: in.Page, Place: in.Place, Lines: in.Lines, Owned: true}
 	})
 	tool(s, "list_notes", "List the notes of this tab, the last one changed first.", read, func(struct{}) Request { return Request{Kind: "notes"} })
 	tool(s, "read_note", "Read a note of this tab.", read, func(in noteInput) Request {

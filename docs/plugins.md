@@ -1,6 +1,11 @@
 # Plugins
 
-A plugin is a Lua 5.1 file in `~/.termide/plugins`. "New plugin…" in the command palette
+A plugin is either a Lua script, for commands and automation, or a [web page](#web-plugins),
+for anything with an interface.
+
+## Lua plugins
+
+A Lua plugin is a Lua 5.1 file in `~/.termide/plugins`. "New plugin…" in the command palette
 (⇧⌘P) starts one, "Plugins…" lists them with their last error. They are loaded at the
 start, and again each time a file changes. `require "name"` reads
 `~/.termide/plugins/lib/name.lua`.
@@ -33,7 +38,7 @@ termide.on("command_finished", function(e)
 end)
 ```
 
-## Functions
+### Functions
 
 All are in the `termide` table.
 
@@ -58,10 +63,81 @@ All are in the `termide` table.
 as they would freeze the window: use `exec`. A call that takes more than half a second is
 stopped for the same reason.
 
-## Events
+### Events
 
 | Event | Fields |
 | --- | --- |
 | `command_finished` | `window`, `command`, `code` |
 | `agent_status` | `window`, `agent`, `status` (`working`, `attention`, `done`, `error`, `idle`), `task`, `message` |
 | `project_changed` | `root` |
+
+## Web plugins
+
+A web plugin is a folder of HTML, CSS, JavaScript and images with a `plugin.json`. It gets
+a window and a command in the palette. "New web plugin…" in the palette starts one in
+`~/.termide/plugins`, and it is loaded again each time you save a file.
+[`examples/calculator`](../examples/calculator) is a complete one.
+
+```json
+{
+  "name": "Calculator",
+  "description": "Four operations, with the keyboard or the mouse.",
+  "key": "alt+cmd+c",
+  "place": "float",
+  "width": 300,
+  "height": 420,
+  "permissions": []
+}
+```
+
+| Field | Value |
+| --- | --- |
+| `name` | The only one that is required |
+| `entry` | First page, `index.html` by default |
+| `key` | Shortcut with ctrl or cmd. Those of Termide come first |
+| `place` | `float` (default), `side` or `tab` |
+| `width`, `height` | Size when it floats |
+| `permissions` | What it needs, see below |
+
+### Share it
+
+`termide pack calculator` makes `calculator.termide`, a single file with everything in it.
+The menu of the folder in the sidebar does it too. To install one, open it: with
+`termide open calculator.termide`, a click in the sidebar, or by moving it to
+`~/.termide/plugins`. Opening it tells what it can do and asks first. The file is a zip.
+
+### What it can do
+
+A web plugin reads its own files and keeps data in `localStorage` or IndexedDB. It cannot
+use the network, or see your files and terminals, unless it has the permission. Functions
+are in `window.termide` and return a promise.
+
+| Function | Permission |
+| --- | --- |
+| `say(text)`, `notify(text)`, `status(text)`, `copy(text)`, `close()` | None |
+| `windows()`, `focused()`, `output(id, lines)`, `root()`, `open(path, line)` | `windows` |
+| `on(event, fn)` for the [events](#events) of Lua plugins, while its window is open | `windows` |
+| `run(command, { title, place, cwd })`, `send(id, text)`, `exec(command)` | `run` |
+| `fetch` and everything else that goes to the network | `network` |
+
+They do the same as in Lua. `exec` gives `{ code, out, err }`.
+
+```html
+<button>Test</button>
+<script>
+  document.querySelector("button").onclick = async () => {
+    const r = await termide.exec("make test");
+    termide.say(r.code ? "It failed" : "It passed");
+  };
+</script>
+```
+
+`run` is as powerful as a terminal: read a plugin that asks for it, as you would for any
+program.
+
+### Colors
+
+The theme is in CSS variables, which follow its changes: `--termide-background`, `panel`,
+`raised`, `hover`, `border`, `text`, `dim`, `faint`, `accent`, `on-accent`, `attention`,
+`failed`, `done` and `added`. They are in `termide.theme` too, and `termide.on("theme", fn)`
+tells when they change.

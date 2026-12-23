@@ -155,6 +155,7 @@ func (u *UI) projectSaved(path string) {
 
 func (u *UI) startPlugins() {
 	u.plugins = plugin.New(u.core.Store.PluginsDir(), pluginHost{u})
+	u.core.Packs, u.core.PackCall, u.core.OnPack = u.plugins.Pack, u.packCall, u.installPack
 	later := func(event string, fields map[string]any) {
 		// These come in the middle of a change, which plugins must not disturb.
 		u.async(func() func() { return func() { u.plugins.Emit(event, fields) } })
