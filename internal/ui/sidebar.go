@@ -541,32 +541,35 @@ func (u *UI) commit() {
 
 /* Search */
 
-func (u *UI) drawSearch(r rect) {
-	u.query.change = func() {
-		q, root := u.query.text(), u.root
-		if len(q) < 2 {
-			u.matches, u.searched = nil, ""
-			return
-		}
-		u.async(func() func() {
-			time.Sleep(150 * time.Millisecond)
-			u.core.Lock()
-			current := u.query.text() == q
-			u.core.Unlock()
-			if !current {
-				return nil
-			}
-			list, err := files.Search(root, q)
-			return func() {
-				if u.query.text() != q || u.root != root {
-					return
-				}
-				if u.matches, u.searched = list, q; err != nil {
-					u.say(err.Error())
-				}
-			}
-		})
+// grep looks for the text of the search field in the files of the project.
+func (u *UI) grep() {
+	q, root := u.query.text(), u.root
+	if len(q) < 2 {
+		u.matches, u.searched = nil, ""
+		return
 	}
+	u.async(func() func() {
+		time.Sleep(150 * time.Millisecond)
+		u.core.Lock()
+		current := u.query.text() == q
+		u.core.Unlock()
+		if !current {
+			return nil
+		}
+		list, err := files.Search(root, q)
+		return func() {
+			if u.query.text() != q || u.root != root {
+				return
+			}
+			if u.matches, u.searched = list, q; err != nil {
+				u.say(err.Error())
+			}
+		}
+	})
+}
+
+func (u *UI) drawSearch(r rect) {
+	u.query.change = u.grep
 	u.box(u.query, image.Rect(r.Min.X+u.dp(2), r.Min.Y, r.Max.X-u.dp(8), r.Min.Y+u.dp(32)), 12.5)
 	r.Min.Y += u.dp(40)
 	if u.searched != "" && len(u.matches) == 0 {

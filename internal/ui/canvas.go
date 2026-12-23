@@ -299,6 +299,7 @@ const (
 	iconForward
 	iconReload
 	iconSettings
+	iconSearch
 )
 
 func (u *UI) icon(k icon, r rect, c rgba) {
@@ -339,6 +340,14 @@ func (u *UI) icon(k icon, r rect, c rgba) {
 	case iconSidebar:
 		u.stroke(c, 1.2, pt(-1.5, -1.2), pt(1.5, -1.2), pt(1.5, 1.2), pt(-1.5, 1.2), pt(-1.5, -1.2))
 		u.stroke(c, 1.2, pt(-0.5, -1.2), pt(-0.5, 1.2))
+	case iconSearch:
+		var ring []f32.Point
+		for i := range 25 {
+			a := float64(i) / 12 * math.Pi
+			ring = append(ring, pt(float32(math.Cos(a)*0.95)-0.25, float32(math.Sin(a)*0.95)-0.25))
+		}
+		u.stroke(c, 1.2, ring...)
+		u.stroke(c, 1.3, pt(0.45, 0.45), pt(1.3, 1.3))
 	case iconSettings:
 		for i, knob := range []float32{0.6, -0.6} {
 			dy := float32(i)*1.6 - 0.8

@@ -64,8 +64,8 @@ func init() {
 			}
 		}},
 
-		{"Command palette", "shift+cmd+p", func(u *UI) { u.toggle(newPalette(u, false)) }},
-		{"Open file…", "cmd+p", func(u *UI) { u.toggle(newPalette(u, true)) }},
+		{"Command palette", "shift+cmd+p", func(u *UI) { u.toggle(newSearch(u, ">")) }},
+		{"Search everything", "cmd+p", (*UI).openSearch},
 		{"Ports in use…", "", (*UI).openPorts},
 		{"Open a web page or a folder…", "cmd+o", (*UI).openWeb},
 		{"Markdown: page or source", "shift+cmd+v", (*UI).cycleMarkdown},

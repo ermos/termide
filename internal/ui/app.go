@@ -101,6 +101,7 @@ type UI struct {
 	toast     string
 	toastAt   time.Time
 	history   []string // quick commands
+	recent    []string // files, the last one opened first
 
 	tree      map[string][]files.Entry
 	open      map[string]bool
@@ -510,6 +511,7 @@ func (u *UI) refresh() {
 	root := u.core.Root
 	if root != u.root {
 		u.root, u.git, u.project, u.matches, u.searched = root, nil, nil, nil, ""
+		u.grep() // again, for what is still in the search field
 		u.moved = true
 		u.tree = map[string][]files.Entry{}
 		u.stale.Store(true)
