@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 
 	"github.com/ermos/termide/internal/edit"
@@ -89,9 +90,9 @@ func TestMarkdown(t *testing.T) {
 	path := write("plan.md", mdSample+strings.Repeat("\n## More\n\nSome words here.\n", 40))
 
 	d.openFile(path, 0)
-	m := &d.doc(path).md
 	doc := d.doc(path)
-	d.wait("the preview", func() bool { return len(m.items) > 0 && len(d.images) == 1 && d.pictures == 1 })
+	m := &doc.page
+	d.wait("the page", func() bool { return len(m.laid) > 0 && len(d.images) == 1 && d.pictures == 1 })
 	d.settle()
 	d.shot("10-markdown")
 	d.press("shift+cmd+enter")
@@ -100,43 +101,33 @@ func TestMarkdown(t *testing.T) {
 	d.press("shift+cmd+enter")
 	d.settle()
 
-	view := d.area("md:" + d.focused().ID)
-	item := func(ok func(*mdItem) bool) image.Point {
-		for i := range m.items {
-			if it := &m.items[i]; ok(it) {
-				return view.Min.Add(it.r.Min).Add(image.Pt(5, 5-m.y))
-			}
-		}
-		t.Fatal("no such item")
-		return image.Point{}
-	}
-	at := item(func(it *mdItem) bool { return it.kind == mdCheck && !it.done })
-	d.mouseAt(pointer.Press, at, pointer.ButtonPrimary, 0)
-	d.mouseAt(pointer.Release, at, 0, 0)
-	d.wait("the task to be saved", func() bool {
-		b, _ := os.ReadFile(path)
-		return strings.Contains(string(b), "- [x] Draw") && !doc.modified()
-	})
-	d.typeText("x")
-	if doc.modified() {
-		t.Error("typed out of sight")
-	}
-
-	// The source and its preview scroll together, both ways.
+	// The other view shows the same place, both ways, without moving a cursor in sight.
+	lineH := d.grid(float32(d.core.Config.FontSize)).h + d.dp(2)
 	d.press("shift+cmd+v")
 	d.settle()
-	doc.buf.MoveTo(edit.Pos{Line: len(doc.buf.Lines) - 30}, false)
-	doc.follow = true
-	d.settle()
-	if line, _ := m.lineAt(m.y); m.y == 0 || line < doc.rows[doc.y/(d.grid(float32(d.core.Config.FontSize)).h+d.dp(2))].line-2 {
-		t.Errorf("the preview is at %d, line %d", m.y, line)
+	d.shot("12-markdown-edit")
+	if doc.view != mdEdit || doc.y != 0 || doc.buf.Cur != (edit.Pos{}) {
+		t.Errorf("view %d at %d, cursor %+v", doc.view, doc.y, doc.buf.Cur)
 	}
-	m.y, m.leads = 0, true
+	d.press("shift+cmd+v")
 	d.settle()
-	if doc.y != 0 {
-		t.Errorf("the source is at %d", doc.y)
+	m.y = m.h / 2
+	d.settle()
+	want := m.laid[m.under(m.y+d.area("page:").Dy()/3)].From
+	d.click("view-edit:")
+	d.settle()
+	if at := doc.rowOf(edit.Pos{Line: want}) * lineH; at < doc.y || at > doc.y+d.area("doc:").Dy() {
+		t.Errorf("the source is at %d, line %d at %d", doc.y, want, at)
 	}
-	d.shot("12-markdown-split")
+	doc.y = 0
+	d.settle()
+	d.click("view-page:")
+	d.settle()
+	if m.y > d.dp(300) {
+		t.Errorf("the page is at %d", m.y)
+	}
+	d.click("view-edit:")
+	d.settle()
 
 	// A long paragraph takes several steps, and shortcuts act on the source.
 	line := 7
@@ -150,8 +141,6 @@ func TestMarkdown(t *testing.T) {
 	if got := string(doc.buf.Lines[line]); !strings.HasPrefix(got, "**A** ") || d.sidebar {
 		t.Errorf("bold gives %q", got)
 	}
-	d.wait("the new preview", func() bool { return m.version == doc.buf.Version && !m.parsing })
-
 	d.press("cmd+s")
 	d.wait("the save", func() bool { return !doc.modified() })
 	d.followMarkdown(doc, "notes.md")
@@ -238,27 +227,31 @@ func TestDiagramsAndImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.openFile(path, 0)
-	m := &d.doc(path).md
-	kinds := func(k mdKind) (n int) {
-		for _, it := range m.items {
-			if it.kind == k {
-				n++
+	m := &d.doc(path).page
+	items := func(ok func(*mdItem) bool) (at []rect) {
+		for _, l := range m.laid {
+			if l.box == nil {
+				continue
+			}
+			for i := range l.box.items {
+				if it := &l.box.items[i]; ok(it) {
+					at = append(at, it.r.Add(image.Pt(m.x, l.y)))
+				}
 			}
 		}
-		return n
+		return at
 	}
-	d.wait("the diagrams and the images", func() bool { return kinds(mdDiagram) == 2 && kinds(mdImage) == 2 })
-	if !slices.ContainsFunc(m.items, func(it mdItem) bool { return it.kind == mdText && strings.Contains(it.text, "drawn:") }) || kinds(mdCells) == 0 {
+	kind := func(k mdKind) []rect { return items(func(it *mdItem) bool { return it.kind == k }) }
+	d.wait("the diagrams and the images", func() bool { return len(kind(mdDiagram)) == 2 && len(kind(mdImage)) == 2 })
+	if len(items(func(it *mdItem) bool { return it.kind == mdText && strings.Contains(it.text, "drawn:") })) == 0 || len(kind(mdCells)) == 0 {
 		t.Error("the broken diagram does not say why")
 	}
 	d.press("shift+cmd+enter")
 	d.settle()
 	d.shot("13-diagrams")
 
-	view := d.area("md:" + d.focused().ID)
-	i := slices.IndexFunc(m.items, func(it mdItem) bool { return it.kind == mdDiagram })
-	at := view.Min.Add(middle(m.items[i].r)).Sub(image.Pt(0, m.y))
-	d.mouseAt(pointer.Press, at, pointer.ButtonPrimary, 0)
+	at := d.area("page:").Min.Add(middle(kind(mdDiagram)[0])).Sub(image.Pt(0, m.y))
+	d.mouseAt(pointer.Press, at, pointer.ButtonPrimary, key.ModCommand)
 	d.mouseAt(pointer.Release, at, 0, 0)
 	v, ok := d.overlay.(*viewer)
 	if !ok {
@@ -272,6 +265,27 @@ func TestDiagramsAndImages(t *testing.T) {
 	d.openFile(filepath.Join(d.home, "badge.svg"), 0)
 	if d.overlay != nil {
 		t.Error("the viewer did not close")
+	}
+
+	// A Mermaid file has no page: it keeps its preview, which nothing is typed in.
+	path = filepath.Join(d.home, "flow.mmd")
+	if err := os.WriteFile(path, []byte("flowchart LR\n  a --> b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.openFile(path, 0)
+	doc := d.doc(path)
+	d.wait("the diagram", func() bool {
+		return slices.ContainsFunc(doc.md.items, func(it mdItem) bool { return it.kind == mdDiagram })
+	})
+	d.typeText("x")
+	for _, want := range []mdView{mdSplit, mdEdit, mdPreview} {
+		if d.press("shift+cmd+v"); doc.view != want {
+			t.Errorf("view %d, want %d", doc.view, want)
+		}
+		d.settle()
+	}
+	if doc.modified() {
+		t.Error("typed out of sight")
 	}
 }
 

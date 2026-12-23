@@ -36,7 +36,7 @@ func TestPasteImage(t *testing.T) {
 	shown := func(path string) func() bool {
 		return func() bool {
 			image := func(it mdItem) bool { return it.kind == mdImage }
-			return slices.ContainsFunc(d.doc(path).md.items, image) || slices.ContainsFunc(d.doc(path).page.laid, func(r pageRow) bool {
+			return slices.ContainsFunc(d.doc(path).page.laid, func(r pageRow) bool {
 				return r.box != nil && slices.ContainsFunc(r.box.items, image)
 			})
 		}
@@ -81,13 +81,6 @@ func TestPasteImage(t *testing.T) {
 	dir = d.core.Store.ImagesDir()
 	d.openFile(path, 0)
 	d.wait("the file", func() bool { return d.doc(path).loaded })
-	d.doc(path).view = mdPreview
-	d.press("cmd+v")
-	d.settle()
-	if len(kept()) != 0 || d.doc(path).modified() {
-		t.Error("pasted out of sight")
-	}
-	d.doc(path).view = mdSplit
 	d.press("cmd+v")
 	d.wait("the images in the file", shown(path))
 	if len(kept()) != 2 {

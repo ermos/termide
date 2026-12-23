@@ -11,7 +11,6 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
-	"github.com/alecthomas/chroma/v2/lexers"
 
 	"github.com/ermos/termide/internal/core"
 	"github.com/ermos/termide/internal/edit"
@@ -23,18 +22,17 @@ import (
 type mdView int
 
 const (
-	mdPreview mdView = iota
-	mdSplit
-	mdEdit
-	mdPage // written as it looks
+	mdPage    mdView = iota // written as it looks
+	mdEdit                  // the source
+	mdPreview               // for .mmd files, which are not text
+	mdSplit                 // same
 )
 
 const maxPreview = 1 << 20 // bytes
 
-// mdDoc is the preview of a document.
+// mdDoc is what a document draws, and the preview of a Mermaid file.
 type mdDoc struct {
 	blocks   []*markdown.Block
-	colors   map[*markdown.Block][][]span
 	diagrams map[string]*diagram // by source
 	version  int                 // of the buffer it comes from, -1 if none
 	theme    *theme
@@ -83,8 +81,7 @@ type mdItem struct {
 	reach   int // of the stroke on the left
 	code    []rune
 	spans   []span
-	line    int             // of a task
-	done    bool            // same
+	done    bool            // of a task
 	block   *markdown.Block // of the box of some code
 	diagram *diagram
 }
@@ -106,21 +103,63 @@ func (u *UI) markdown(p *core.Pane) *doc {
 
 // showSource makes the source of a document visible.
 func (d *doc) showSource() {
-	if d.view == mdPreview && isMarkdown(d.path) {
+	if d.view == mdPreview {
 		d.view = mdSplit
 	}
 }
 
 func (u *UI) cycleMarkdown() {
-	d := u.markdown(u.core.FocusedPane())
+	p := u.core.FocusedPane()
+	d := u.markdown(p)
 	if d == nil {
 		u.say("This is not a Markdown file")
 		return
 	}
-	if d.view = (d.view + 1) % 4; d.view == mdPage && isMermaid(d.path) {
-		d.view = mdPreview
+	views, _ := d.views()
+	u.setView(p, d, views[(slices.Index(views, d.view)+1)%len(views)])
+}
+
+// views returns the ways to show a Markdown file, and their names.
+func (d *doc) views() ([]mdView, []string) {
+	if isMermaid(d.path) {
+		return []mdView{mdPreview, mdSplit, mdEdit}, []string{"Preview", "Split", "Edit"}
 	}
-	d.follow = d.view != mdPreview
+	return []mdView{mdPage, mdEdit}, []string{"Page", "Edit"}
+}
+
+// setView shows the same place of the file another way.
+func (u *UI) setView(p *core.Pane, d *doc, v mdView) {
+	if d.view == v {
+		return
+	}
+	if line := u.lineInView(d, u.paneView(p.ID).content.Dy()); line >= 0 && (v == mdPage || v == mdEdit) {
+		u.gotos[d.path] = line + 1
+	}
+	d.view, d.follow = v, v != mdPreview
+}
+
+// lineInView returns a line that shows when the cursor does not, or -1.
+func (u *UI) lineInView(d *doc, high int) int {
+	switch {
+	case d.view == mdPage && d.page.version == d.buf.Version && len(d.page.laid) > 0:
+		m := &d.page
+		row, line, _ := m.stop(m.spot(d.buf.Cur))
+		if y := row.y + line.y; y+line.h > m.y && y < m.y+high {
+			return -1
+		}
+		if i := m.under(m.y + high/3); i >= 0 {
+			return m.laid[i].From
+		}
+	case d.view == mdEdit && len(d.rows) > 0:
+		lineH := u.grid(float32(u.core.Config.FontSize)).h + u.dp(2)
+		if y := d.rowOf(d.buf.Cur) * lineH; y+lineH > d.y && y < d.y+high {
+			return -1
+		}
+		if line := d.rows[min((d.y+high/3)/lineH, len(d.rows)-1)].line; line < len(d.buf.Lines) {
+			return line
+		}
+	}
+	return -1
 }
 
 // viewChoices draws the modes in the title of a window.
@@ -129,11 +168,7 @@ func (u *UI) viewChoices(p *core.Pane, x, right, y int) int {
 	if d == nil {
 		return x
 	}
-	names := []string{"Page", "Preview", "Split", "Edit"}
-	views := []mdView{mdPage, mdPreview, mdSplit, mdEdit}
-	if isMermaid(d.path) {
-		names, views = names[1:], views[1:]
-	}
+	views, names := d.views()
 	w := 0
 	for _, n := range names {
 		w += u.buttonWidth(n)
@@ -144,8 +179,7 @@ func (u *UI) viewChoices(p *core.Pane, x, right, y int) int {
 	for i, n := range names {
 		x = u.choice("view-"+strings.ToLower(n)+":"+p.ID, x, y, n, d.view == views[i], func() {
 			u.focusPane(p.ID)
-			d.view = views[i]
-			d.follow = d.view != mdPreview
+			u.setView(p, d, views[i])
 		})
 	}
 	return x + u.dp(8)
@@ -166,7 +200,6 @@ func (u *UI) newMarkdown() {
 			return
 		}
 		u.openFile(path, 0)
-		u.doc(path).view = mdPage
 	})
 }
 
@@ -234,11 +267,16 @@ func (u *UI) drawMarkdown(p *core.Pane, d *doc, r rect, focused bool) {
 	if u.gotos[d.path] > 0 {
 		d.showSource()
 	}
-	m := &d.md
 	if !d.loaded || d.view == mdEdit {
 		u.drawDoc(p, d, r, focused)
 		return
 	}
+	u.parseMarkdown(d)
+	if u.hasPage(d) {
+		u.drawPage(p, d, r, focused)
+		return
+	}
+	m := &d.md
 	left, right := r, r
 	if d.view == mdSplit {
 		if r.Dx() >= u.dp(640) {
@@ -250,11 +288,6 @@ func (u *UI) drawMarkdown(p *core.Pane, d *doc, r rect, focused bool) {
 			left.Max.Y, right.Min.Y = mid, mid+u.dp(1)
 			u.fill(image.Rect(r.Min.X, mid, r.Max.X, mid+u.dp(1)), u.t.border)
 		}
-	}
-	u.parseMarkdown(d)
-	if u.hasPage(d) {
-		u.drawPage(p, d, r, focused)
-		return
 	}
 	u.layoutMarkdown(d, right.Dx())
 	limit := max(0, m.h-right.Dy())
@@ -305,27 +338,14 @@ func (u *UI) parseMarkdown(d *doc) {
 		if blocks == nil {
 			blocks = []*markdown.Block{}
 		}
-		colors := map[*markdown.Block][][]span{}
-		colorBlocks(blocks, colors, t)
 		diagrams := map[string]*diagram{}
 		layoutDiagrams(blocks, known, diagrams, sizes)
 		return func() {
 			m.parsing = false
-			m.blocks, m.colors, m.version, m.theme = blocks, colors, version, t
+			m.blocks, m.version, m.theme = blocks, version, t
 			m.diagrams = diagrams
 		}
 	})
-}
-
-func colorBlocks(list []*markdown.Block, out map[*markdown.Block][][]span, t *theme) {
-	for _, b := range list {
-		if b.Kind == markdown.Code && b.Lang != "" {
-			if lexer := lexers.Get(b.Lang); lexer != nil {
-				out[b] = highlightWith(lexer, b.Code, t)
-			}
-		}
-		colorBlocks(b.Blocks, out, t)
-	}
 }
 
 // yAt returns the place of a line of the source, part being how far in it.
@@ -369,7 +389,7 @@ func (u *UI) drawPreview(p *core.Pane, d *doc, r rect) {
 	under := func(q image.Point) *mdItem {
 		q = q.Sub(origin)
 		for i := range m.items {
-			if it := &m.items[i]; (it.link != "" || it.kind == mdCheck || it.kind == mdImage || it.kind == mdDiagram) && q.In(it.r) {
+			if it := &m.items[i]; it.kind == mdDiagram && q.In(it.r) {
 				return it
 			}
 		}
@@ -378,26 +398,14 @@ func (u *UI) drawPreview(p *core.Pane, d *doc, r rect) {
 	h := hit{r: r, id: "md:" + p.ID}
 	if u.mouse.In(r) {
 		if it := under(u.mouse); it != nil {
-			h.cursor = pointer.CursorPointer
-			if h.tip = it.link; it.link == "" && it.kind != mdCheck {
-				h.tip = "Enlarge"
-			}
+			h.cursor, h.tip = pointer.CursorPointer, "Enlarge"
 		}
 	}
 	h.press = func(e pointer.Event, clicks int) {
 		u.focusPane(p.ID)
 		q := e.Position.Round()
 		if it := under(q); it != nil {
-			switch {
-			case it.kind == mdCheck:
-				u.toggleTask(d, it.line)
-			case it.link != "":
-				u.followMarkdown(d, it.link)
-			case it.kind == mdDiagram:
-				u.overlay = &viewer{diagram: it.diagram}
-			default:
-				u.overlay = &viewer{picture: u.images[it.text]}
-			}
+			u.enlarge(it)
 			return
 		}
 		if clicks == 2 {
@@ -429,6 +437,14 @@ func (u *UI) drawPreview(p *core.Pane, d *doc, r rect) {
 		}
 	})
 	u.thumb(r, m.y, r.Dy(), m.h)
+}
+
+func (u *UI) enlarge(it *mdItem) {
+	if it.kind == mdDiagram {
+		u.overlay = &viewer{diagram: it.diagram}
+	} else {
+		u.overlay = &viewer{picture: u.images[it.text]}
+	}
 }
 
 func (u *UI) drawItem(p *core.Pane, it *mdItem, r rect) {
@@ -471,9 +487,6 @@ func (u *UI) drawItem(p *core.Pane, it *mdItem, r rect) {
 // toggleTask ticks a task in the source. It is saved at once if the rest of the
 // file is.
 func (u *UI) toggleTask(d *doc, line int) {
-	if d.md.version != d.buf.Version || line >= len(d.buf.Lines) {
-		return // the preview is about to change
-	}
 	at, mark, ok := markdown.Checkbox(string(d.buf.Lines[line]))
 	if !ok {
 		return
@@ -494,18 +507,10 @@ func (u *UI) followMarkdown(d *doc, link string) {
 		openExternal(link)
 	case target.Scheme != "":
 		u.say("This link is not a web address: " + link)
-	case target.Path == "" && u.hasPage(d):
+	case target.Path == "":
 		for _, r := range d.page.laid {
 			if r.Kind == markdown.RowHeading && markdown.Slug(markdown.Shown(d.content(r.Row))) == target.Fragment {
 				d.page.y = r.y
-				return
-			}
-		}
-		u.say("There is no heading for " + link)
-	case target.Path == "":
-		for i, b := range d.md.blocks {
-			if b.Kind == markdown.Heading && markdown.Slug(markdown.Plain(b.Text)) == target.Fragment {
-				d.md.y, d.md.leads = d.md.yAt(d.md.blocks[i].Line, 0), true
 				return
 			}
 		}

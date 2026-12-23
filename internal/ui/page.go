@@ -27,8 +27,9 @@ type page struct {
 	y, h     int
 	goal     int // where the cursor goes when moving up and down, -1 if anywhere
 	slash    *slash
-	carried  int // row being dragged, -1 if none
-	drop     int // line it would go to
+	touched  bool // by the user, so what the cursor is in may show its source
+	carried  int  // row being dragged, -1 if none
+	drop     int  // line it would go to
 }
 
 type pageKey struct {
@@ -74,7 +75,7 @@ type pageStop struct {
 	x          int
 }
 
-func (u *UI) hasPage(d *doc) bool { return d.view == mdPage && !isMermaid(d.path) }
+func (u *UI) hasPage(d *doc) bool { return d.view == mdPage && isMarkdown(d.path) }
 
 func (d *doc) outline() []markdown.Row {
 	m := &d.page
@@ -150,6 +151,10 @@ func (u *UI) layoutPage(d *doc, w int, focused bool) {
 	active := -1
 	if focused {
 		active = d.rowAt(d.buf.Cur.Line)
+		// A file that starts with an image must open on the image.
+		if r := rows[active]; !m.touched && !written(r) && r.Kind != markdown.RowBlank {
+			active = -1
+		}
 	}
 	size := float32(u.core.Config.FontSize) + 1.5
 	k := pageKey{d.buf.Version, w, u.pictures, active, size, u.scale, u.t, u.f, nil}
@@ -300,7 +305,11 @@ func (b *mdBuilder) row(d *doc, r markdown.Row, k boxKey) *pageBox {
 		if g := k.diagram; g != nil && g.scene != nil && !k.raw {
 			return whole(b.diagram(g, 0, 0, w), edit.Pos{Line: min(1, r.To-r.From)})
 		}
-		return b.source(d, r, w)
+		box := b.source(d, r, w)
+		if g := k.diagram; g != nil && g.err != "" && !k.raw {
+			box.h = b.flow([]markdown.Span{{Text: g.err}}, 0, box.h+b.em(0.3), w, mdStyle{size: b.base * 0.88, c: u.t.dim, align: -1})
+		}
+		return box
 	case markdown.RowRich:
 		if k.raw {
 			return b.source(d, r, w)
