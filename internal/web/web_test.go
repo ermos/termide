@@ -206,9 +206,7 @@ func TestPage(t *testing.T) {
 	p.Type("bc")
 	p.Press(Key{Name: "backspace"}, "backspace")
 	p.Release("backspace")
-	if v := value("i.value"); v != "aéb" {
-		t.Errorf("typed %q", v)
-	}
+	eventually(t, "what is typed", func() bool { return value("i.value") == "aéb" })
 	if v := value("keys.join(' ')"); v != "a:KeyA -a é: -é Backspace:Backspace -Backspace" {
 		t.Errorf("keys %q", v)
 	}

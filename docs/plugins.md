@@ -76,6 +76,7 @@ stopped for the same reason.
 A web plugin is a folder of HTML, CSS, JavaScript and images with a `plugin.json`. It gets
 a window and a command in the palette. "New web plugin…" in the palette starts one in
 `~/.termide/plugins`, and it is loaded again each time you save a file.
+The title of its window is its name, also when its folder is only served with ⌘O.
 [`examples/calculator`](../examples/calculator) is a complete one.
 
 ```json
