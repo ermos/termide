@@ -132,6 +132,16 @@ func OpenPack(name string) (*Pack, error) {
 	return p, nil
 }
 
+// PackName returns the name of the plugin in a folder, or nothing if there is none.
+func PackName(dir string) string {
+	p, err := OpenPack(dir)
+	if err != nil {
+		return ""
+	}
+	defer p.Close()
+	return p.Name
+}
+
 func (p *Pack) read() error {
 	data, err := readFile(p.Files, ManifestFile)
 	if errors.Is(err, fs.ErrNotExist) {

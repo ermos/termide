@@ -201,6 +201,7 @@ type Core struct {
 
 	browser   *web.Browser
 	sites     map[string]*web.Site // by folder
+	packNames map[string]string    // of the plugins among them
 	pages     map[string]*web.Page // by window
 	dark      bool
 	palette   map[string]string // for plugins
@@ -237,7 +238,7 @@ func New(dataDir, home, bin string) (*Core, error) {
 		socket: filepath.Join(os.TempDir(), fmt.Sprintf("termide-%d.sock", os.Getpid())),
 		Redraw: func() {}, Alert: func(string, string) {}, Attention: func(int, bool) {},
 		Clipboard: func([]byte) {}, OnActivity: func() {}, OnCommand: func(string, vt.Command) {}, OnAgent: func(agent.Agent) {}, Say: func(string) {}, Focused: true,
-		browser: web.NewBrowser(filepath.Join(dataDir, "web")), sites: map[string]*web.Site{}, pages: map[string]*web.Page{},
+		browser: web.NewBrowser(filepath.Join(dataDir, "web")), sites: map[string]*web.Site{}, packNames: map[string]string{}, pages: map[string]*web.Page{},
 		OnPack: func(string) {}, Packs: func(string) *web.Pack { return nil },
 		PackCall: func(*Pane, string, json.RawMessage) (any, error) { return nil, errors.New("there are no plugins") },
 	}
@@ -326,7 +327,7 @@ func (c *Core) Label(p *Pane) string {
 	case p.Kind == WallKind:
 		return "Wall"
 	case p.Kind == Web:
-		return p.webLabel()
+		return c.webLabel(p)
 	case p.Kind == Editor:
 		if p.Active < len(p.Files) {
 			return filepath.Base(p.Files[p.Active].Path)

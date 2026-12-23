@@ -121,7 +121,7 @@ func (c *Core) locate(p *Pane) (string, error) {
 		if s, err = web.Serve(dir, func() { c.siteChanged(dir) }); err != nil {
 			return "", err
 		}
-		c.sites[dir] = s
+		c.sites[dir], c.packNames[dir] = s, web.PackName(dir)
 	}
 	return s.URL + strings.TrimPrefix(p.URL, "/"), nil
 }
@@ -131,6 +131,9 @@ func (c *Core) siteChanged(dir string) {
 	c.Lock()
 	defer c.Unlock()
 	s := c.sites[dir]
+	if s != nil {
+		c.packNames[dir] = web.PackName(dir)
+	}
 	for _, p := range c.Panes {
 		if s != nil && p.Page != nil && strings.HasPrefix(p.Page.Info().URL, s.URL) {
 			p.Page.Reload()
@@ -197,12 +200,26 @@ func (c *Core) Address(p *Pane) string {
 	return p.URL
 }
 
-func (p *Pane) webLabel() string {
+// PluginName is the name of the plugin that a web window shows, installed or served
+// from its folder, or nothing if it shows something else.
+func (c *Core) PluginName(p *Pane) string {
 	if p.Pack != nil {
 		return p.Pack.Name
 	}
 	if p.App != "" {
 		return p.App
+	}
+	if s := c.sites[p.Site]; s != nil {
+		if at := c.Address(p); !strings.HasPrefix(at, "http") || strings.HasPrefix(at, s.URL) {
+			return c.packNames[p.Site]
+		}
+	}
+	return ""
+}
+
+func (c *Core) webLabel(p *Pane) string {
+	if name := c.PluginName(p); name != "" {
+		return name
 	}
 	if p.Page != nil {
 		if t := p.Page.Info().Title; t != "" && t != "about:blank" {
@@ -247,6 +264,7 @@ func (c *Core) syncPages() {
 		if !used[dir] {
 			s.Close()
 			delete(c.sites, dir)
+			delete(c.packNames, dir)
 		}
 	}
 }

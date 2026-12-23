@@ -357,7 +357,7 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 		return
 	}
 
-	if p.Kind == core.Web && p.App == "" {
+	if p.Kind == core.Web && p.App == "" && (u.core.PluginName(p) == "" || u.paneView(id).web.address != nil) {
 		u.drawAddress(p, x, right, y, focused)
 		return
 	}

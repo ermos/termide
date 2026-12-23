@@ -176,6 +176,43 @@ termide.exec(["echo", "hi"]).then(async r => document.title = r.code + r.out.tri
 	d.page("its new files", func(i web.Info) bool { return i.Title == "new" })
 }
 
+// The folder of a plugin that is served has its name as a title, not its address.
+func TestWebPluginFolder(t *testing.T) {
+	needChrome(t)
+	d := newDriver(t, "")
+	dir := filepath.Join(d.home, "calc")
+	if err := web.Create(dir, web.Manifest{Name: "My calculator"}); err != nil {
+		t.Fatal(err)
+	}
+	d.showWeb(dir)
+	d.page("the plugin", func(i web.Info) bool { return i.URL != "" && !i.Loading })
+	p := d.focused()
+	d.settle()
+	d.shot("50-web-plugin-folder")
+	title := func(name string, address bool) {
+		t.Helper()
+		d.step()
+		shown := false
+		for _, h := range d.hits {
+			shown = shown || h.id == "web-address:"+p.ID
+		}
+		if got := d.core.PluginName(p); got != name || shown != address {
+			t.Errorf("the title is %q, with the address: %v", got, shown)
+		}
+	}
+	title("My calculator", false)
+
+	// The address comes back when the window leaves the plugin.
+	d.press("cmd+l")
+	other := filepath.Join(d.home, "other")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d.enter(other)
+	d.page("another folder", func(i web.Info) bool { return i.Title == "/" && !i.Loading })
+	title("", true)
+}
+
 // The menu of a terminal serves its whole folder.
 func TestWebServerMenu(t *testing.T) {
 	needChrome(t)
