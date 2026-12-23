@@ -35,6 +35,21 @@ A tab holds tiles, floating windows and a wall.
 Double click the empty part of the top bar to zoom the application, and drag it to
 move it. Drag a floating window by its header and resize it by its edges.
 
+## Sub tabs
+
+A tab can hold several sub tabs, for example one per agent working on the same project.
+Each has its own windows and its own wall. They share the name of the tab, its notes and
+whether it is saved. The bar shows once there are two of them.
+
+| Keys | Action |
+| --- | --- |
+| ⌥⌘T | New sub tab |
+| ⌃⌘→, ⌃⌘← | Next, previous |
+| ⌥⌘W | Close the sub tab. ⇧⌘W closes the whole tab |
+| Double click, right click | Rename, close |
+
+"New agent" (⇧⌘A) can open an agent in a sub tab, and gives one to each of several attempts.
+
 ## Wall
 
 A wall is a tile that shows many terminals live, like the screens of a control room.
@@ -229,7 +244,7 @@ it runs something this way.
 | `list_notes`, `read_note` | List the notes of the tab, read one |
 | `write_note` | Create a note, add to it or replace a part of it |
 
-An agent reads only the windows of its tab and the ones it opened, and it types
+An agent reads only the windows of its tab, with its sub tabs, and the ones it opened, and it types
 in, moves or closes only the ones it opened. It sees and changes the notes
 of its tab only. `list`, `read`, `wait` and the tools for notes are allowed without
 asking. The others go through the permission rules of Claude, so

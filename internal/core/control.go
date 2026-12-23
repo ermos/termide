@@ -41,9 +41,11 @@ func (c *Core) handleRequest(r agent.Request) (agent.Response, error) {
 		return c.controlRun(caller, r)
 	case "list":
 		out := agent.Response{Windows: []agent.Window{}}
-		for _, id := range c.TabOf(caller.ID).Panes() {
-			if p := c.Panes[id]; p != nil && p.Kind == Terminal && p != caller {
-				out.Windows = append(out.Windows, c.describe(p, caller, 0))
+		for _, t := range c.Subs(c.TabOf(caller.ID)) {
+			for _, id := range t.Panes() {
+				if p := c.Panes[id]; p != nil && p.Kind == Terminal && p != caller {
+					out.Windows = append(out.Windows, c.describe(p, caller, 0))
+				}
 			}
 		}
 		return out, nil
@@ -88,7 +90,7 @@ func (c *Core) handleRequest(r agent.Request) (agent.Response, error) {
 
 func (c *Core) visible(caller *Pane, id string) (*Pane, error) {
 	p := c.Panes[id]
-	if p == nil || p.Kind != Terminal || p.Owner != caller.ID && c.TabOf(id) != c.TabOf(caller.ID) {
+	if p == nil || p.Kind != Terminal || p.Owner != caller.ID && !c.same(id, caller.ID) {
 		return nil, fmt.Errorf("there is no window %q in this tab", id)
 	}
 	return p, nil
@@ -163,11 +165,15 @@ func (c *Core) controlOpen(caller *Pane, r agent.Request) (agent.Response, error
 // tab and window they are using.
 func (c *Core) reveal(t *Tab, fn func()) {
 	active, focus := c.Tab(), t.Focus
+	typing := active.Focus
 	fn()
 	if t.Root.Contains(t.Spot(focus)) || t.float(focus) != nil {
 		t.Focus = focus
 	}
-	c.Active = max(0, slices.Index(c.Tabs, active))
+	c.front(active)
+	if active.Root.Contains(active.Spot(typing)) || active.float(typing) != nil {
+		active.Focus = typing // it may be the notes, which went to t and back
+	}
 	c.updateRoot()
 	c.Redraw()
 }
@@ -230,6 +236,7 @@ func (c *Core) move(p, caller *Pane, place Place) error {
 			c.detach(from, p.ID)
 			if len(from.Panes()) == 0 {
 				c.Tabs = slices.DeleteFunc(c.Tabs, func(t *Tab) bool { return t == from })
+				c.regroup()
 			}
 		}
 	}
@@ -253,8 +260,7 @@ func (c *Core) move(p, caller *Pane, place Place) error {
 	case NewTab:
 		c.reveal(home, func() {
 			take()
-			at := slices.Index(c.Tabs, home) + 1
-			c.Tabs = slices.Insert(c.Tabs, at, &Tab{ID: newID(), Root: leaf(p.ID), Focus: p.ID})
+			c.Tabs = slices.Insert(c.Tabs, c.after(home), &Tab{ID: newID(), Root: leaf(p.ID), Focus: p.ID})
 		})
 	default:
 		return fmt.Errorf("unknown place %q, use wall, side, float or tab", place)

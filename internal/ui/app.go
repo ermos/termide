@@ -87,6 +87,7 @@ type UI struct {
 	docs     map[string]*doc
 	diffs    map[core.File]*diffView
 	gotos    map[string]int
+	agentsIn core.Place // where the last agent was opened
 	known    map[string]lookup
 	images   map[string]*mdPicture
 	pictures int             // grows when images change
@@ -130,7 +131,7 @@ func New(c *core.Core, win Window) (*UI, error) {
 	u := &UI{
 		core: c, win: win, clip: rect{Max: image.Pt(1<<20, 1<<20)},
 		panes: map[string]*paneView{}, scrolls: map[string]int{}, docs: map[string]*doc{}, diffs: map[core.File]*diffView{},
-		gotos: map[string]int{}, known: map[string]lookup{}, images: map[string]*mdPicture{}, asText: map[string]bool{}, notes: map[string]*noteList{}, tree: map[string][]files.Entry{}, open: map[string]bool{},
+		agentsIn: core.NewTab, gotos: map[string]int{}, known: map[string]lookup{}, images: map[string]*mdPicture{}, asText: map[string]bool{}, notes: map[string]*noteList{}, tree: map[string][]files.Entry{}, open: map[string]bool{},
 		message: newField("Commit message"), query: newField("Search in project"),
 	}
 	c.Redraw = win.Invalidate
@@ -437,7 +438,14 @@ func (u *UI) draw() {
 		side = min(u.dp(268), u.size.X/2)
 	}
 	u.main = image.Rect(side, bar, u.size.X, u.size.Y-status)
+	if len(u.core.Subs(u.core.Tab())) > 1 {
+		u.main.Min.Y += u.dp(subHeight)
+	}
 	u.drawWindows()
+	if u.main.Min.Y > bar {
+		u.drawSubs(image.Rect(side, bar, u.size.X, u.main.Min.Y-u.dp(1)))
+		u.fill(image.Rect(side, u.main.Min.Y-u.dp(1), u.size.X, u.main.Min.Y), t.border)
+	}
 	if u.sidebar {
 		u.drawSidebar(image.Rect(0, bar, side-u.dp(1), u.size.Y-status))
 		u.fill(image.Rect(side-u.dp(1), bar, side, u.size.Y-status), t.border)

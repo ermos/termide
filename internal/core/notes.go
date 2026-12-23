@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -167,7 +168,7 @@ func (c *Core) controlNote(t *Tab, r agent.Request) (agent.Response, error) {
 	if err := c.syncNote(path); err != nil {
 		return agent.Response{}, err
 	}
-	if p := c.Panes[t.Notes]; t == c.Tab() && (p == nil || !t.Root.Contains(p.ID)) {
+	if now := c.Tab(); slices.Contains(c.Subs(t), now) && !now.Root.Contains(now.Notes) {
 		title, _ := describeNote(path)
 		c.Say("“" + title + "” is in your notes  ⌘N")
 	}
@@ -232,7 +233,9 @@ func (c *Core) LeftNotes() map[string][]Note {
 func (c *Core) TakeNotes(t *Tab, name string) error {
 	dir := c.NotesDir(t)
 	if len(ListNotes(dir)) == 0 {
-		t.NoteDir = name
+		for _, s := range c.Subs(t) {
+			s.NoteDir = name
+		}
 		return nil
 	}
 	from := filepath.Join(c.Store.NotesDir(), name)

@@ -9,20 +9,42 @@ import (
 // open, the tab itself is what gets saved, so the two never disagree.
 type SavedTab struct {
 	Tab   *Tab             `json:"tab"`
+	Subs  []*Tab           `json:"subs,omitempty"` // the other sub tabs
 	Panes map[string]*Pane `json:"panes"`
+}
+
+// Name is the name the tab was saved with.
+func (s *SavedTab) Name() string {
+	if s.Tab.Title != "" {
+		return s.Tab.Title
+	}
+	return s.Tab.Name
 }
 
 // SaveTab names a tab and keeps it once closed.
 func (c *Core) SaveTab(t *Tab, name string) {
-	t.Name, t.Saved = name, true
+	c.Rename(t, name)
+	c.keep(t, true)
 	c.Redraw()
+}
+
+// Unsave lets a tab go once closed.
+func (c *Core) Unsave(t *Tab) { c.keep(t, false) }
+
+func (c *Core) keep(t *Tab, saved bool) {
+	for _, s := range c.Subs(t) {
+		s.Saved = saved
+	}
 }
 
 // park records a saved tab which is about to close.
 func (c *Core) park(t *Tab) {
-	s := SavedTab{Tab: t, Panes: map[string]*Pane{}}
-	for _, id := range t.Panes() {
-		s.Panes[id] = c.Panes[id]
+	subs := c.Subs(t)
+	s := SavedTab{Tab: subs[0], Subs: subs[1:], Panes: map[string]*Pane{}}
+	for _, sub := range subs {
+		for _, id := range sub.Panes() {
+			s.Panes[id] = c.Panes[id]
+		}
 	}
 	c.saveOutputs()
 	// The windows change while they close, hence the copy.
@@ -31,7 +53,7 @@ func (c *Core) park(t *Tab) {
 	if err != nil || json.Unmarshal(data, &copied) != nil {
 		return
 	}
-	t.Saved = false
+	c.keep(t, false)
 	c.Parked = append(c.Parked, &copied)
 }
 
@@ -42,16 +64,34 @@ func (c *Core) OpenSaved(s *SavedTab) {
 		return
 	}
 	c.Parked = slices.Delete(c.Parked, i, i+1)
-	t := s.Tab
-	if !c.adopt(t, s.Panes) {
+	var tabs []*Tab
+	for _, t := range append([]*Tab{s.Tab}, s.Subs...) {
+		if c.adopt(t, s.Panes) {
+			tabs = append(tabs, t)
+		}
+	}
+	if len(tabs) == 0 {
 		p := c.newTerminal(c.Home, "")
-		t.Root, t.Focus = leaf(p.ID), p.ID
+		s.Tab.Root, s.Tab.Focus = leaf(p.ID), p.ID
+		tabs = []*Tab{s.Tab}
 	}
-	c.ownNotes(t)
-	if !slices.Contains(t.Panes(), t.Focus) {
-		t.Focus = c.tileFocus(t)
+	at := 0
+	if now := c.Tab(); now != nil {
+		at = c.after(now)
 	}
-	c.addTab(t)
+	c.Tabs = slices.Insert(c.Tabs, at, tabs...)
+	c.regroup()
+	front := tabs[0]
+	for _, t := range tabs {
+		c.ownNotes(t)
+		if !slices.Contains(t.Panes(), t.Focus) {
+			t.Focus = c.tileFocus(t)
+		}
+		if t.Front {
+			front = t
+		}
+	}
+	c.Focus(front.Focus)
 }
 
 // Forget drops a parked tab for good.
