@@ -90,8 +90,9 @@ type Pane struct {
 }
 
 type Float struct {
-	Pane string `json:"pane"`
-	Rect Rect   `json:"rect"` // fractions of the tab
+	Pane   string `json:"pane"`
+	Rect   Rect   `json:"rect"`             // fractions of the tab
+	Pinned bool   `json:"pinned,omitempty"` // it was there when the tab was locked
 }
 
 type Tab struct {
@@ -110,8 +111,11 @@ type Tab struct {
 	Group   string   `json:"group,omitempty"`      // shared by the sub tabs of a tab, empty without any
 	Title   string   `json:"title,omitempty"`      // name of the tab they are in
 	Front   bool     `json:"front,omitempty"`      // the sub tab its tab shows
+	Locked  bool     `json:"locked,omitempty"`     // its tiles stay as they are
+	Annex   string   `json:"annex,omitempty"`      // the locked tab whose windows its wall takes
 	Zoom    bool     `json:"-"`
 	last    string   // tile focused before a floating window
+	peeked  string   // collapsed tile open while it is focused, in a locked tab
 }
 
 func (t *Tab) float(pane string) *Float {
@@ -423,11 +427,14 @@ func (c *Core) addTab(t *Tab) {
 	c.Focus(t.Focus)
 }
 
-// Split opens a terminal next to the focused tile.
+// Split opens a terminal next to the focused tile, or nothing in a locked tab.
 func (c *Core) Split(dir Dir, cwd, input string) *Pane {
 	t := c.Tab()
 	if t == nil {
 		return c.OpenTab(cwd, input)
+	}
+	if c.Refuse(t) {
+		return nil
 	}
 	if cwd == "" {
 		cwd = c.cwd()
@@ -452,6 +459,10 @@ func (c *Core) tileFocus(t *Tab) string {
 }
 
 func (c *Core) tile(t *Tab, pane, at string, dir Dir) {
+	if t.Locked && t.Root != nil {
+		t.Floats = append(t.Floats, &Float{Pane: pane, Rect: t.cascade(floatRect)})
+		return
+	}
 	t.Zoom = false
 	if t.Root == nil {
 		t.Root = leaf(pane)
@@ -484,6 +495,7 @@ func (c *Core) Focus(id string) {
 	if t.OnWall(id) {
 		t.Wall.Big = id
 	}
+	t.refold(to)
 	if n := t.Root.find(to); n != nil {
 		n.Folded = false // the keyboard needs something to show
 	}
@@ -569,18 +581,21 @@ func (c *Core) Float(id string) {
 	if t == nil || t.float(id) != nil || c.Panes[id] != nil && c.Panes[id].Kind == WallKind {
 		return
 	}
+	if id != t.Scratch && c.Refuse(t) {
+		return
+	}
 	r := floatRect
 	if id == t.Scratch {
 		r = scratchRect
 	}
 	c.detach(t, id)
-	t.Floats = append(t.Floats, &Float{id, t.cascade(r)})
+	t.Floats = append(t.Floats, &Float{Pane: id, Rect: t.cascade(r)})
 }
 
 // Tile puts a window back among the tiles.
 func (c *Core) Tile(id string) {
 	t := c.TabOf(id)
-	if t == nil || t.Root.Contains(id) {
+	if t == nil || t.Root.Contains(id) || c.Refuse(t) {
 		return
 	}
 	at := c.tileFocus(t)
@@ -692,7 +707,7 @@ func (c *Core) Quick(command string) *Pane {
 	p := c.run(command, c.cwd())
 	p.Quick = true
 	t := c.Tab()
-	t.Floats = append(t.Floats, &Float{p.ID, t.cascade(floatRect)})
+	t.Floats = append(t.Floats, &Float{Pane: p.ID, Rect: t.cascade(floatRect)})
 	c.Focus(p.ID)
 	return p
 }
@@ -872,6 +887,9 @@ func (c *Core) Collapse(id string) bool {
 		return false
 	}
 	id = t.Spot(id)
+	if c.Refuse(t) {
+		return true
+	}
 	n := t.Root.find(id)
 	if n == nil || n.Folded || len(t.Root.open()) < 2 {
 		return false
@@ -892,7 +910,7 @@ func (c *Core) Collapse(id string) bool {
 // CollapseOthers leaves a single tile open.
 func (c *Core) CollapseOthers(id string) {
 	t := c.TabOf(id)
-	if t == nil || !t.Root.Contains(t.Spot(id)) {
+	if t == nil || !t.Root.Contains(t.Spot(id)) || c.Refuse(t) {
 		return
 	}
 	id = t.Spot(id)
@@ -907,6 +925,9 @@ func (c *Core) CollapseOthers(id string) {
 
 // ExpandAll opens every folded tile of a tab.
 func (t *Tab) ExpandAll() {
+	if t.Locked {
+		return
+	}
 	for _, id := range t.Root.Panes() {
 		t.Root.find(id).Folded = false
 	}
@@ -941,7 +962,7 @@ func (c *Core) MoveFocus(to Direction) {
 // window.
 func (c *Core) MoveWindow(to Direction) {
 	t := c.Tab()
-	if t == nil {
+	if t == nil || t.Fixed(t.Spot(t.Focus)) && c.Refuse(t) {
 		return
 	}
 	if f := t.float(t.Focus); f != nil {
@@ -949,7 +970,7 @@ func (c *Core) MoveWindow(to Direction) {
 		dy := map[Direction]float32{Up: -0.05, Down: 0.05}[to]
 		f.Place(Rect{f.Rect.X + dx, f.Rect.Y + dy, f.Rect.W, f.Rect.H})
 	} else {
-		if next := neighbour(c.openRects(t), t.Spot(t.Focus), to); next != "" {
+		if next := neighbour(c.openRects(t), t.Spot(t.Focus), to); next != "" && !c.Refuse(t) {
 			t.Zoom = false
 			t.Root.swap(t.Spot(t.Focus), next)
 		}
@@ -981,7 +1002,11 @@ func (c *Core) OpenFile(t *Tab, f File) *Pane {
 	if p == nil {
 		p = &Pane{ID: newID(), Kind: Editor}
 		c.Panes[p.ID] = p
-		c.dock(t, p.ID, 0.5)
+		if t.Locked {
+			c.tile(t, p.ID, "", Row)
+		} else {
+			c.dock(t, p.ID, 0.5)
+		}
 	}
 	p.open(f)
 	c.Focus(p.ID)
@@ -991,6 +1016,9 @@ func (c *Core) OpenFile(t *Tab, f File) *Pane {
 // CloseFile removes a file from an editor, and the editor with its last file.
 func (c *Core) CloseFile(p *Pane, i int) {
 	if i < 0 || i >= len(p.Files) {
+		return
+	}
+	if t := c.TabOf(p.ID); len(p.Files) == 1 && t.Fixed(p.ID) && c.Refuse(t) {
 		return
 	}
 	p.Files = slices.Delete(p.Files, i, i+1)
@@ -1037,6 +1065,9 @@ func (c *Core) StartAgents(l Launch) error {
 	}
 	c.Lock()
 	defer c.Unlock()
+	if t := c.Tab(); t != nil && t.Locked {
+		l.In = NewTab
+	}
 	if l.In == SubTab {
 		first := ""
 		for i, dir := range dirs {
@@ -1220,8 +1251,8 @@ func (c *Core) callbacks() term.Callbacks {
 			p.Exited, p.ExitCode, p.Session = true, code, nil
 			c.wake()
 			// A shell that never reached a prompt has something to say.
-			if last := p.Screen.LastCommand(); code == 0 || last.Count > 0 || last.Running {
-				c.Close(id)
+			if last := p.Screen.LastCommand(); last.Count > 0 || last.Running || code == 0 && !c.TabOf(id).Fixed(id) {
+				c.End(id)
 			}
 			c.Redraw()
 		},

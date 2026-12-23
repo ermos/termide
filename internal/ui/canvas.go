@@ -300,6 +300,7 @@ const (
 	iconReload
 	iconSettings
 	iconSearch
+	iconLock
 )
 
 func (u *UI) icon(k icon, r rect, c rgba) {
@@ -340,6 +341,14 @@ func (u *UI) icon(k icon, r rect, c rgba) {
 	case iconSidebar:
 		u.stroke(c, 1.2, pt(-1.5, -1.2), pt(1.5, -1.2), pt(1.5, 1.2), pt(-1.5, 1.2), pt(-1.5, -1.2))
 		u.stroke(c, 1.2, pt(-0.5, -1.2), pt(-0.5, 1.2))
+	case iconLock:
+		arc := []f32.Point{pt(-0.6, -0.15)}
+		for i := range 13 {
+			a := math.Pi + float64(i)/12*math.Pi
+			arc = append(arc, pt(float32(math.Cos(a)*0.6), float32(math.Sin(a)*0.6)-0.55))
+		}
+		u.stroke(c, 1.2, append(arc, pt(0.6, -0.15))...)
+		u.round(rect{Min: pt(-1, -0.2).Round(), Max: pt(1, 1.3).Round()}, 1.5, c)
 	case iconSearch:
 		var ring []f32.Point
 		for i := range 25 {

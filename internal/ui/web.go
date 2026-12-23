@@ -685,7 +685,9 @@ func (u *UI) packCall(p *core.Pane, method string, raw json.RawMessage) (any, er
 	case "copy":
 		h.Copy(text)
 	case "close":
-		u.core.Close(p.ID)
+		if t := u.core.TabOf(p.ID); !t.Fixed(p.ID) || !u.core.Refuse(t) {
+			u.core.Close(p.ID)
+		}
 	case "root":
 		return h.Root(), nil
 	case "windows":

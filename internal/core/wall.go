@@ -44,6 +44,9 @@ func (c *Core) toWall(t *Tab, id, at string) {
 		}
 	}
 	t.Wall.Cams = append(t.Wall.Cams, id)
+	if t.Focus == "" {
+		t.Focus = t.Wall.Pane
+	}
 }
 
 // leaveWall takes a window out of the wall, which goes away with the last one.
@@ -96,6 +99,9 @@ func (c *Core) ToWall(id string) bool {
 		c.Shrink()
 		return true
 	}
+	if c.Refuse(t) {
+		return true
+	}
 	c.toWall(t, id, "")
 	if t.Focus == id {
 		t.Focus = ""
@@ -108,7 +114,7 @@ func (c *Core) ToWall(id string) bool {
 // NewCam opens a terminal in the wall, ready to type.
 func (c *Core) NewCam() {
 	t := c.Tab()
-	if t == nil {
+	if t == nil || t.Wall == nil && c.Refuse(t) {
 		return
 	}
 	p := c.newTerminal(c.cwd(), "")

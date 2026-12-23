@@ -91,6 +91,7 @@ func init() {
 		{"Previous sub tab", "ctrl+cmd+left", func(u *UI) { u.input = nil; u.core.CycleSub(-1) }},
 		{"Rename the sub tab…", "", onTab(func(u *UI, t *core.Tab) { u.renameSub(t) })},
 		{"Rename the tab…", "", (*UI).renameTab},
+		{"Lock or unlock the tab", "alt+cmd+l", (*UI).toggleLock},
 		{"Save the tab…", "alt+cmd+s", (*UI).saveTab},
 		{"Open a saved tab…", "shift+cmd+t", (*UI).openSaved},
 		{"Type in every terminal of the tab", "alt+cmd+i", func(u *UI) { u.broadcast = !u.broadcast }},

@@ -593,7 +593,7 @@ func (u *UI) terminalKey(p *core.Pane, e key.Event, chord string) {
 	pv := u.paneView(p.ID)
 	if (chord == "enter" || chord == "escape") && (u.core.Dismiss() || p.Exited) {
 		if p.Exited {
-			u.core.Close(p.ID)
+			u.core.End(p.ID)
 		}
 		return
 	}

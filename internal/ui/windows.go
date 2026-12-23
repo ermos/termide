@@ -62,8 +62,10 @@ func (u *UI) drawWindows() {
 				}
 			}
 		}
-		for i, d := range l.Dividers {
-			u.divider(i, d)
+		if !t.Locked {
+			for i, d := range l.Dividers {
+				u.divider(i, d)
+			}
 		}
 		for _, f := range slices.Clone(t.Floats) {
 			u.drawWindow(t, f.Pane, u.place(f.Rect), f)
@@ -188,7 +190,7 @@ func (u *UI) drawWindow(t *core.Tab, id string, target rect, f *core.Float) {
 	if border.A > 0 {
 		u.outline(r.Inset(u.dp(width/2)), radius, width, border)
 	}
-	if f != nil {
+	if f != nil && !f.Pinned {
 		u.resizeHandles(id, r, f)
 	}
 }
@@ -276,11 +278,11 @@ func (u *UI) drawFolded(id string, target rect, dir core.Dir) {
 			u.clickAt = time.Time{} // or a second click would collapse it again
 		},
 		menu: func(pointer.Event) {
-			u.menu([]menuItem{
-				{"Expand", func() { u.focusPane(id) }},
-				{"Expand every window", u.core.Tab().ExpandAll},
-				{"Close", func() { u.closePane(p) }},
-			})
+			items := []menuItem{{"Expand", func() { u.focusPane(id) }}}
+			if t := u.core.Tab(); !t.Locked {
+				items = append(items, menuItem{"Expand every window", t.ExpandAll}, menuItem{"Close", func() { u.closePane(p) }})
+			}
+			u.menu(items)
 		},
 	})
 }
@@ -309,7 +311,7 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 			u.collapse(id)
 		}
 	}}
-	if f != nil {
+	if f != nil && !f.Pinned {
 		h.cursor = pointer.CursorGrab
 		var from core.Rect
 		var start pointer.Event
@@ -338,11 +340,11 @@ func (u *UI) drawHeader(t *core.Tab, p *core.Pane, r rect, focused bool, f *core
 		}
 		if big := u.big(t); wall && big != nil {
 			btn("close", iconClose, "Close this window  ⌘W", func() { u.closePane(big) })
-		} else {
+		} else if !t.Fixed(id) {
 			btn("close", iconClose, "Close  ⌘W", func() { u.closePane(p) })
 		}
 		btn("more", iconMore, "More", more)
-		if f == nil {
+		if f == nil && !t.Locked {
 			btn("fold", iconCollapse, "Collapse  ⌥⌘M", func() { u.collapse(id) })
 		}
 		if wall {
@@ -510,7 +512,11 @@ func (u *UI) footer(p *core.Pane, r rect) int {
 	switch {
 	case p.Exited:
 		return buttons(u.t.failed, fmt.Sprintf("The shell exited with code %d", p.ExitCode), func(right int) int {
-			return button(right, "gone", "Close", false, func() { u.core.Close(p.ID) })
+			label := "Close"
+			if u.core.TabOf(p.ID).Fixed(p.ID) {
+				label = "Restart"
+			}
+			return button(right, "gone", label, false, func() { u.core.End(p.ID) })
 		})
 	case p.Agent != nil && len(p.Agent.Pending) > 0:
 		ask := p.Agent.Pending[0]
@@ -633,6 +639,9 @@ func (u *UI) toggleZoom() {
 
 // closePane closes a window after making sure that nothing of value is lost.
 func (u *UI) closePane(p *core.Pane) {
+	if t := u.core.TabOf(p.ID); t.Fixed(p.ID) && u.core.Refuse(t) {
+		return
+	}
 	if p.Kind == core.WallKind {
 		u.closeWall(p)
 		return
@@ -652,6 +661,9 @@ func (u *UI) closePane(p *core.Pane) {
 }
 
 func (u *UI) closeTab(t *core.Tab) {
+	if u.core.Refuse(t) {
+		return
+	}
 	u.closing(u.core.Subs(t), "Close this tab?", func() {
 		if t.Saved {
 			u.say(u.topName(t) + " is saved. Open it again with " + u.how("shift+cmd+t"))
@@ -661,7 +673,7 @@ func (u *UI) closeTab(t *core.Tab) {
 }
 
 func (u *UI) closeSub(t *core.Tab) {
-	if len(u.core.Subs(t)) == 1 {
+	if len(u.core.Subs(t)) == 1 || t.Locked { // which refuses
 		u.closeTab(t)
 		return
 	}
@@ -693,24 +705,31 @@ func (u *UI) closing(tabs []*core.Tab, title string, done func()) {
 
 func (u *UI) windowMenu(p *core.Pane, floating bool) {
 	items := []menuItem{{"Rename…", func() { u.ask("Window name", p.Name, func(s string) { p.Name = s }) }}}
-	if floating {
+	locked := u.core.TabOf(p.ID).Locked
+	if locked && !floating {
+		items = append(items, menuItem{"Maximize or restore\t⇧⌘↩", func() { u.focusPane(p.ID); u.toggleZoom() }})
+	} else if floating && !locked {
 		items = append(items, menuItem{"Put with the tiles\t⌘G", func() { u.core.Tile(p.ID) }})
-	} else {
+	} else if !floating {
 		items = append(items, menuItem{"Collapse\t⌥⌘M", func() { u.collapse(p.ID) }})
 		items = append(items, menuItem{"Collapse the others", func() { u.core.CollapseOthers(p.ID) }})
 		items = append(items, menuItem{"Maximize or restore\t⇧⌘↩", func() { u.focusPane(p.ID); u.toggleZoom() }})
 		items = append(items, menuItem{"Float\t⌘G", func() { u.core.Float(p.ID); u.core.Focus(p.ID) }})
 	}
 	if p.Kind == core.Terminal {
-		items = append(items, menuItem{"Put in the wall\t⌘M", func() { u.core.ToWall(p.ID) }})
+		if !locked {
+			items = append(items, menuItem{"Put in the wall\t⌘M", func() { u.core.ToWall(p.ID) }})
+		}
 		items = append(items, menuItem{"Start a web server here", func() { u.serveFrom(p) }})
 	}
 	if p.Kind == core.Web && p.Page != nil {
 		items = append(u.webMenu(p, p.Page.Info()), items...)
 	}
-	items = append(items,
-		menuItem{"Close\t⌘W", func() { u.closePane(p) }},
-	)
+	if u.core.TabOf(p.ID).Fixed(p.ID) {
+		items = append(items, menuItem{"Unlock the tab\t⌥⌘L", u.toggleLock})
+	} else {
+		items = append(items, menuItem{"Close\t⌘W", func() { u.closePane(p) }})
+	}
 	u.menu(items)
 }
 
@@ -746,7 +765,8 @@ type tabChip struct {
 	id, name, tip string
 	tabs          []*core.Tab // what it stands for
 	active, saved bool
-	count         int // of sub tabs, if it has some
+	locked, fixed bool // fixed: it cannot be closed
+	count         int  // of sub tabs, if it has some
 	press, rename func()
 	close         func()
 	menu          []menuItem
@@ -769,7 +789,11 @@ func (u *UI) drawTabs(r rect) {
 		c := tabChip{
 			id: "tab:" + subs[0].ID, name: u.topName(t), tip: "Close tab  ⇧⌘W", tabs: subs, active: t == u.core.Tab(), saved: t.Saved,
 			press: show, rename: u.renameTab, close: func() { u.closeTab(t) },
-			menu: []menuItem{{"New sub tab\t⌥⌘T", u.newSub}, {"Rename…", u.renameTab}, save, {"Close tab\t⇧⌘W", func() { u.closeTab(t) }}},
+			menu:   []menuItem{{"New sub tab\t⌥⌘T", u.newSub}, {"Rename…", u.renameTab}, save, {"Lock the tab\t⌥⌘L", u.toggleLock}, {"Close tab\t⇧⌘W", func() { u.closeTab(t) }}},
+			locked: t.Locked, fixed: t.Locked,
+		}
+		if t.Locked {
+			c.menu = []menuItem{{"Unlock the tab\t⌥⌘L", u.toggleLock}, save}
 		}
 		if len(subs) > 1 {
 			c.count = len(subs)
@@ -802,14 +826,22 @@ func (u *UI) drawSubs(r rect) {
 	var chips []tabChip
 	for _, t := range u.core.Subs(u.core.Tab()) {
 		rename := func() { u.renameSub(t) }
-		chips = append(chips, tabChip{
+		k := tabChip{
 			id: "sub:" + t.ID, name: u.tabName(t), tip: "Close sub tab  ⌥⌘W", tabs: []*core.Tab{t}, active: t == u.core.Tab(),
 			press: func() { u.focusPane(t.Focus) }, rename: rename, close: func() { u.closeSub(t) },
-			menu: []menuItem{{"New sub tab\t⌥⌘T", u.newSub}, {"Rename…", rename}, {"Close sub tab\t⌥⌘W", func() { u.closeSub(t) }}},
-		})
+			menu:  []menuItem{{"New sub tab\t⌥⌘T", u.newSub}, {"Rename…", rename}, {"Close sub tab\t⌥⌘W", func() { u.closeSub(t) }}},
+			fixed: t.Locked,
+		}
+		if t.Locked {
+			k.menu = []menuItem{{"Unlock the tab\t⌥⌘L", u.toggleLock}}
+		}
+		chips = append(chips, k)
 	}
 	b := u.dp(11)
 	x := u.drawChips(chips, r.Min.X+u.dp(6), r.Max.X-u.dp(40), image.Rect(r.Min.X, r.Min.Y+u.dp(4), r.Max.X, r.Max.Y-u.dp(4))) + u.dp(4)
+	if u.core.Tab().Locked {
+		return
+	}
 	u.iconButton("sub-new", iconPlus, image.Rect(x, y-b, x+2*b, y+b), "New sub tab  ⌥⌘T", u.newSub)
 }
 
@@ -855,7 +887,9 @@ func (u *UI) drawChips(chips []tabChip, x, right int, r rect) int {
 			tx += u.dp(14)
 		}
 		end := tr.Max.X - u.dp(24)
-		if over {
+		if k.locked { // always in sight, where the button that closes is on the others
+			u.iconButton("unlock-"+k.id, iconLock, image.Rect(tr.Max.X-u.dp(25), y-u.dp(9), tr.Max.X-u.dp(7), y+u.dp(9)), "Unlock the tab  ⌥⌘L", func() { k.press(); u.toggleLock() })
+		} else if over && !k.fixed {
 			u.iconButton("close-"+k.id, iconClose, image.Rect(tr.Max.X-u.dp(25), y-u.dp(9), tr.Max.X-u.dp(7), y+u.dp(9)), k.tip, k.close)
 		}
 		if k.saved {
@@ -875,7 +909,24 @@ func (u *UI) drawChips(chips []tabChip, x, right int, r rect) int {
 
 func (u *UI) newSub() { u.input = nil; u.core.OpenSub("", "") }
 
+// toggleLock locks the tiles of the tab, or lets them change again.
+func (u *UI) toggleLock() {
+	t := u.core.Tab()
+	if t == nil {
+		return
+	}
+	u.core.LockTab(t, !t.Locked)
+	if t.Locked {
+		u.say("Tab locked. Its tiles stay as they are until you unlock it with " + u.how("alt+cmd+l"))
+	} else {
+		u.say("Tab unlocked")
+	}
+}
+
 func (u *UI) renameSub(t *core.Tab) {
+	if u.core.Refuse(t) {
+		return
+	}
 	if len(u.core.Subs(t)) == 1 {
 		u.renameTab()
 		return
@@ -901,7 +952,7 @@ func (u *UI) tabStatus(tabs []*core.Tab) (agent.Status, bool) {
 }
 
 func (u *UI) renameTab() {
-	if t := u.core.Tab(); t != nil {
+	if t := u.core.Tab(); t != nil && !u.core.Refuse(t) {
 		name := t.Name
 		if t.Group != "" {
 			name = t.Title

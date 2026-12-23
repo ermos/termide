@@ -47,11 +47,14 @@ func (c *Core) after(t *Tab) int {
 	return slices.Index(c.Tabs, subs[len(subs)-1]) + 1
 }
 
-// OpenSub opens a sub tab with one terminal in the current tab.
+// OpenSub opens a sub tab with one terminal in the current tab, unless it is locked.
 func (c *Core) OpenSub(cwd, input string) *Pane {
 	t := c.Tab()
 	if t == nil {
 		return c.OpenTab(cwd, input)
+	}
+	if c.Refuse(t) {
+		return nil
 	}
 	if cwd == "" {
 		cwd = c.cwd()

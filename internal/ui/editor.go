@@ -212,6 +212,9 @@ func (u *UI) confirmDiscard(d *doc, then func()) {
 
 func (u *UI) closeFile(p *core.Pane, i int) {
 	f := p.Files[i]
+	if t := u.core.TabOf(p.ID); len(p.Files) == 1 && t.Fixed(p.ID) && u.core.Refuse(t) {
+		return
+	}
 	if d := u.docs[f.Path]; !f.Diff() && u.unsaved(d) {
 		u.confirmDiscard(d, func() { u.core.CloseFile(p, i) })
 		return

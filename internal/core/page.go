@@ -69,7 +69,7 @@ func (c *Core) ShowWeb(w Target, place Place, r Rect) *Pane {
 		if r == (Rect{}) {
 			r = floatRect
 		}
-		t.Floats = append(t.Floats, &Float{p.ID, t.cascade(r)})
+		t.Floats = append(t.Floats, &Float{Pane: p.ID, Rect: t.cascade(r)})
 	case NewTab:
 		c.addTab(&Tab{ID: newID(), Root: leaf(p.ID), Focus: p.ID})
 	case SplitD:
