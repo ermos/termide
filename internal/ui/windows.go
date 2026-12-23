@@ -768,8 +768,16 @@ type tabChip struct {
 	locked, fixed bool // fixed: it cannot be closed
 	count         int  // of sub tabs, if it has some
 	press, rename func()
+	move          func(to int) // to another place in its bar
 	close         func()
 	menu          []menuItem
+}
+
+// tabDrag is the tab under the button of the mouse.
+type tabDrag struct {
+	id    string
+	grab  int // where it is held, from its left
+	moved bool
 }
 
 func (u *UI) drawTabs(r rect) {
@@ -788,7 +796,7 @@ func (u *UI) drawTabs(r rect) {
 		}
 		c := tabChip{
 			id: "tab:" + subs[0].ID, name: u.topName(t), tip: "Close tab  ⇧⌘W", tabs: subs, active: t == u.core.Tab(), saved: t.Saved,
-			press: show, rename: u.renameTab, close: func() { u.closeTab(t) },
+			press: show, rename: u.renameTab, move: func(to int) { u.core.MoveTab(t, to) }, close: func() { u.closeTab(t) },
 			menu:   []menuItem{{"New sub tab\t⌥⌘T", u.newSub}, {"Rename…", u.renameTab}, save, {"Lock the tab\t⌥⌘L", u.toggleLock}, {"Close tab\t⇧⌘W", func() { u.closeTab(t) }}},
 			locked: t.Locked, fixed: t.Locked,
 		}
@@ -828,7 +836,7 @@ func (u *UI) drawSubs(r rect) {
 		rename := func() { u.renameSub(t) }
 		k := tabChip{
 			id: "sub:" + t.ID, name: u.tabName(t), tip: "Close sub tab  ⌥⌘W", tabs: []*core.Tab{t}, active: t == u.core.Tab(),
-			press: func() { u.focusPane(t.Focus) }, rename: rename, close: func() { u.closeSub(t) },
+			press: func() { u.focusPane(t.Focus) }, rename: rename, move: func(to int) { u.core.MoveSub(t, to) }, close: func() { u.closeSub(t) },
 			menu:  []menuItem{{"New sub tab\t⌥⌘T", u.newSub}, {"Rename…", rename}, {"Close sub tab\t⌥⌘W", func() { u.closeSub(t) }}},
 			fixed: t.Locked,
 		}
@@ -849,8 +857,9 @@ func (u *UI) drawSubs(r rect) {
 func (u *UI) drawChips(chips []tabChip, x, right int, r rect) int {
 	y := r.Min.Y + r.Dy()/2
 	most := min(u.dp(220), max(u.dp(60), (right-x)/max(len(chips), 1)-u.dp(2)))
-	for _, k := range chips {
-		s, busy := u.tabStatus(k.tabs)
+	at, wide, held := make([]int, len(chips)), make([]int, len(chips)), -1
+	for i, k := range chips {
+		_, busy := u.tabStatus(k.tabs)
 		w := u.width(k.name, 12, sansBold) + u.dp(38)
 		if busy {
 			w += u.dp(14)
@@ -858,26 +867,54 @@ func (u *UI) drawChips(chips []tabChip, x, right int, r rect) int {
 		if k.saved {
 			w += u.dp(15)
 		}
+		if k.count > 0 {
+			w += u.width(itoa(k.count), 11, sans) + u.dp(7)
+		}
+		if at[i], wide[i] = x, min(w, most); u.tabDrag.moved && u.tabDrag.id == k.id {
+			held = i
+		}
+		x += wide[i] + u.dp(2)
+	}
+	if held >= 0 { // it follows the mouse, and changes place with those it covers by half
+		left := min(max(u.mouse.X-u.tabDrag.grab, at[0]), x-u.dp(2)-wide[held])
+		to := held
+		for to > 0 && left < at[to-1]+wide[to-1]/2 {
+			to--
+		}
+		for to+1 < len(chips) && left+wide[held] > at[to+1]+wide[to+1]/2 {
+			to++
+		}
+		at[held] = left
+		if to != held {
+			chips[held].move(to)
+		}
+	}
+	draw := func(i int) {
+		k, tr := chips[i], image.Rect(at[i], r.Min.Y, at[i]+wide[i], r.Max.Y)
+		s, busy := u.tabStatus(k.tabs)
 		number := ""
 		if k.count > 0 {
 			number = itoa(k.count)
-			w += u.width(number, 11, sans) + u.dp(7)
 		}
-		w = min(w, most)
-		tr := image.Rect(x, r.Min.Y, x+w, r.Max.Y)
 		c := u.t.dim
-		over := u.mouse.In(tr)
-		if k.active {
+		over := u.mouse.In(tr) && held < 0
+		if i == held {
+			u.round(tr, 6, u.t.hover)
+			c = u.t.text
+		} else if k.active {
 			u.round(tr, 6, u.t.raised)
 			c = u.t.text
 		} else if over {
 			c = u.t.text
 		}
-		u.hit(hit{r: tr, id: k.id, press: func(_ pointer.Event, clicks int) {
+		u.hit(hit{r: tr, id: k.id, press: func(e pointer.Event, clicks int) {
+			u.tabDrag = tabDrag{id: k.id, grab: int(e.Position.X) - tr.Min.X}
 			if k.press(); clicks == 2 {
 				k.rename()
 			}
-		}, menu: func(pointer.Event) {
+		}, drag: func(e pointer.Event) {
+			u.tabDrag.moved = u.tabDrag.moved || dist(e.Position.Round(), u.clickPos) >= u.dp(4)
+		}, release: func(pointer.Event) { u.tabDrag = tabDrag{} }, menu: func(pointer.Event) {
 			k.press()
 			u.menu(k.menu)
 		}})
@@ -902,7 +939,14 @@ func (u *UI) drawChips(chips []tabChip, x, right int, r rect) int {
 			end -= nw + u.dp(7)
 		}
 		u.str(tx, y, k.name, 12, sansBold, c, end-tx)
-		x += w + u.dp(2)
+	}
+	for i := range chips {
+		if i != held {
+			draw(i)
+		}
+	}
+	if held >= 0 {
+		draw(held) // above the others
 	}
 	return x
 }

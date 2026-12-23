@@ -418,12 +418,9 @@ func (c *Core) OpenTab(cwd, input string) *Pane {
 	return p
 }
 
+// addTab puts a tab after all the others and shows it.
 func (c *Core) addTab(t *Tab) {
-	at := 0
-	if now := c.Tab(); now != nil {
-		at = c.after(now)
-	}
-	c.Tabs = slices.Insert(c.Tabs, at, t)
+	c.Tabs = append(c.Tabs, t)
 	c.Focus(t.Focus)
 }
 

@@ -35,6 +35,8 @@ A tab holds tiles, floating windows and a wall.
 Double click the empty part of the top bar to zoom the application, and drag it to
 move it. Drag a floating window by its header and resize it by its edges.
 
+Drag a tab or a sub tab along its bar to put it elsewhere. New tabs open at the end.
+
 ## Sub tabs
 
 A tab can hold several sub tabs, for example one per agent working on the same project.

@@ -66,6 +66,7 @@ type UI struct {
 	hoverAt  time.Time
 	mouse    image.Point
 	captured *hit
+	tabDrag  tabDrag
 	clicks   int
 	clickAt  time.Time
 	clickPos image.Point
