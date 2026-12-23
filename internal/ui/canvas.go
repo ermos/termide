@@ -409,15 +409,26 @@ func (u *UI) buttonWidth(label string) int { return u.width(label, 12, sansBold)
 // of the content and returns that of its bottom.
 func (u *UI) scrolled(id string, r rect, draw func(y int) int) {
 	off := u.scrolls[id]
-	u.hit(hit{r: r, id: id, scroll: func(e pointer.Event) { u.scrolls[id] += int(e.Scroll.Y) }})
+	limit := 0
+	// It stops at the ends here, as past them it would show for a frame.
+	u.hit(hit{r: r, id: id, scroll: func(e pointer.Event) { u.scrolls[id] = min(max(u.scrolls[id]+int(e.Scroll.Y), 0), limit) }})
 	total := 0
 	u.within(r, func() { total = draw(r.Min.Y-off) + off - r.Min.Y })
-	limit := max(0, total-r.Dy())
+	limit = max(0, total-r.Dy())
 	if next := min(max(off, 0), limit); next != off {
 		u.scrolls[id] = next
 		u.redraw()
 	}
 	u.thumb(r, off, r.Dy(), total)
+}
+
+// rowsOf turns a scroll into rows of a list, and keeps in rest what is less than one.
+// A trackpad sends many small moves, and goes on for a while on its own.
+func rowsOf(rest *float32, dy float32, row int) int {
+	*rest += dy / float32(row)
+	n := int(*rest)
+	*rest -= float32(n)
+	return n
 }
 
 // thumb draws the scroll position of a view, in any unit.

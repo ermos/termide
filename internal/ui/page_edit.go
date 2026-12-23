@@ -706,8 +706,9 @@ func (u *UI) pageEnter(d *doc) {
 /* The "/" menu */
 
 type slash struct {
-	at  edit.Pos // of the "/"
-	sel int
+	at   edit.Pos // of the "/"
+	sel  int
+	rest float32 // of a scroll
 }
 
 // choices returns the blocks that match what follows the "/".

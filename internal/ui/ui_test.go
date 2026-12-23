@@ -101,13 +101,18 @@ func (d *driver) step(events ...event.Event) {
 	defer d.core.Lock()
 	d.router.Queue(events...)
 	for range 2 { // the second frame shows the effect of the events
-		d.frame.Reset()
-		d.Frame(layout.Context{
-			Constraints: layout.Exact(d.size), Metric: unit.Metric{PxPerDp: 2, PxPerSp: 2},
-			Now: time.Now(), Source: d.router.Source(), Ops: &d.frame,
-		})
-		d.router.Frame(&d.frame)
+		d.draw()
 	}
+}
+
+// draw makes a single frame. It takes the lock.
+func (d *driver) draw() {
+	d.frame.Reset()
+	d.Frame(layout.Context{
+		Constraints: layout.Exact(d.size), Metric: unit.Metric{PxPerDp: 2, PxPerSp: 2},
+		Now: time.Now(), Source: d.router.Source(), Ops: &d.frame,
+	})
+	d.router.Frame(&d.frame)
 }
 
 func (d *driver) wait(what string, ok func() bool) {

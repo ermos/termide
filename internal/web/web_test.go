@@ -1,9 +1,11 @@
 package web
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"image"
+	"image/jpeg"
 	"io"
 	"net/http"
 	"os"
@@ -305,5 +307,26 @@ document.title = JSON.stringify(out);`,
 		p.Emit("ping", 5)
 		eventually(t, "the event", func() bool { return p.Info().Title == "ping 5" })
 		p.Close()
+	}
+}
+
+// An image that was slow to decode does not replace a newer one.
+func TestFrameOrder(t *testing.T) {
+	encode := func(size int) []byte {
+		var b bytes.Buffer
+		if err := jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, size, size)), nil); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	p := &Page{o: Options{Changed: func() {}}}
+	p.addFrame(encode(20), 2, 2)
+	p.addFrame(encode(10), 1, 1)
+	if f := p.Frame(); f == nil || f.Rect.Dx() != 20 {
+		t.Errorf("took %v", f)
+	}
+	p.addFrame(encode(10), 1, 1)
+	if f := p.Frame(); f != nil {
+		t.Errorf("went back to %v", f.Rect)
 	}
 }
