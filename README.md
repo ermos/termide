@@ -50,6 +50,17 @@ whether it is saved. The bar shows once there are two of them.
 
 "New agent" (⇧⌘A) can open an agent in a sub tab, and gives one to each of several attempts.
 
+## Locked tabs
+
+⌥⌘L locks a tab, or "Lock the tab" in the menu of its name. A padlock shows on it. Its tiles
+can no longer be added, closed, moved, resized or collapsed, and the tab and its sub tabs
+cannot be closed or renamed, until you unlock it with the same key or a click on the padlock.
+It stays locked after a restart.
+
+You can still maximize a window, and use the scratch terminal and the notes. Files and web
+pages float above the tiles. The windows of agents go to the wall of the tab if it has one,
+and to a wall in the next tab otherwise. A shell that you leave starts again in its place.
+
 ## Wall
 
 A wall is a tile that shows many terminals live, like the screens of a control room.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"slices"
+	"strings"
 
 	"gioui.org/io/pointer"
 
@@ -265,6 +266,15 @@ func (u *UI) wallMenu(t *core.Tab) {
 		)
 	}
 	wall := u.core.Panes[t.Wall.Pane]
+	if t.Locked {
+		items = slices.DeleteFunc(items, func(it menuItem) bool { return strings.HasPrefix(it.title, "Take out") })
+		u.menu(append(items,
+			menuItem{"Close the finished windows", u.core.ClearWall},
+			menuItem{"Maximize or restore\t⇧⌘↩", func() { u.focusPane(wall.ID); u.toggleZoom() }},
+			menuItem{"Unlock the tab\t⌥⌘L", u.toggleLock},
+		))
+		return
+	}
 	u.menu(append(items,
 		menuItem{"Close the finished windows", u.core.ClearWall},
 		menuItem{"Maximize or restore\t⇧⌘↩", func() { u.focusPane(wall.ID); u.toggleZoom() }},

@@ -44,9 +44,10 @@ func (c *Core) handleRequest(r agent.Request) (agent.Response, error) {
 		return c.controlRun(caller, r)
 	case "list":
 		out := agent.Response{Windows: []agent.Window{}}
-		for _, t := range c.Subs(c.TabOf(caller.ID)) {
+		for _, t := range c.Tabs {
 			for _, id := range t.Panes() {
-				if p := c.Panes[id]; p != nil && (p.Kind == Terminal || p.Kind == Web) && p != caller {
+				p := c.Panes[id]
+				if p != nil && (p.Kind == Terminal || p.Kind == Web) && p != caller && (p.Owner == caller.ID || c.same(id, caller.ID)) {
 					out.Windows = append(out.Windows, c.describe(p, caller, 0))
 				}
 			}
@@ -89,6 +90,9 @@ func (c *Core) handleRequest(r agent.Request) (agent.Response, error) {
 		p, err := c.owned(caller, r.Window)
 		if err != nil {
 			return agent.Response{}, err
+		}
+		if c.TabOf(p.ID).Fixed(p.ID) {
+			return agent.Response{}, errLocked
 		}
 		c.Close(p.ID)
 	default:
@@ -245,10 +249,20 @@ func (c *Core) controlRun(caller *Pane, r agent.Request) (agent.Response, error)
 	return c.window(p, caller, r.Lines), nil
 }
 
+var errLocked = errors.New("the user locked this tab, its windows stay where they are")
+
 // move places a window of an agent. A new window is not in any tab yet.
 func (c *Core) move(p, caller *Pane, place Place) error {
 	home := c.TabOf(caller.ID)
 	from := c.TabOf(p.ID)
+	if from.Fixed(p.ID) {
+		return errLocked
+	}
+	if home.Locked && (place == Side || place == SplitD) {
+		if place = OnWall; p.Kind == Web {
+			place = NewTab
+		}
+	}
 	take := func() {
 		if from != nil {
 			c.detach(from, p.ID)
@@ -263,13 +277,14 @@ func (c *Core) move(p, caller *Pane, place Place) error {
 		if p.Kind == Web {
 			return errors.New("a web page does not go in the wall, use side, down, float or tab")
 		}
-		if home.OnWall(p.ID) {
+		if from != nil && from.OnWall(p.ID) && (from == home || from.Annex == home.ID) {
 			return nil
 		}
 		c.reveal(home, func() {
 			take()
-			c.makeRoom(home)
-			c.toWall(home, p.ID, caller.ID)
+			to := c.wallOf(home)
+			c.makeRoom(to)
+			c.toWall(to, p.ID, caller.ID)
 		})
 	case Side:
 		c.reveal(home, func() { take(); c.attach(home, caller.ID, p.ID) })
@@ -278,7 +293,7 @@ func (c *Core) move(p, caller *Pane, place Place) error {
 	case Floating:
 		c.reveal(home, func() {
 			take()
-			home.Floats = append(home.Floats, &Float{p.ID, home.cascade(Rect{0.42, 0.08, 0.54, 0.5})})
+			home.Floats = append(home.Floats, &Float{Pane: p.ID, Rect: home.cascade(Rect{0.42, 0.08, 0.54, 0.5})})
 		})
 	case NewTab:
 		c.reveal(home, func() {

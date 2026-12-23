@@ -244,7 +244,13 @@ func (c *Core) RunNamed(name, command, cwd string, place Place) *Pane {
 	if t == nil || command == "" {
 		return nil
 	}
-	for _, id := range t.Panes() {
+	ids := t.Panes()
+	for _, o := range c.Tabs {
+		if o.Annex == t.ID {
+			ids = append(ids, o.Panes()...)
+		}
+	}
+	for _, id := range ids {
 		p := c.Panes[id]
 		if p == nil || p.Name != name || p.Command != command || p.Session == nil {
 			continue
@@ -257,8 +263,8 @@ func (c *Core) RunNamed(name, command, cwd string, place Place) *Pane {
 			p.Finished, p.kept = false, false
 			p.Session.Write(term.CommandLine(command))
 		}
-		if t.OnWall(id) {
-			c.Focus(t.Wall.Pane)
+		if o := c.TabOf(id); o.OnWall(id) {
+			c.Focus(o.Wall.Pane)
 		} else {
 			c.Focus(id)
 		}
@@ -275,13 +281,18 @@ func (c *Core) RunNamed(name, command, cwd string, place Place) *Pane {
 		c.Focus(p.ID)
 	case Floating, Quick:
 		p.Quick = place == Quick
-		t.Floats = append(t.Floats, &Float{p.ID, t.cascade(floatRect)})
+		t.Floats = append(t.Floats, &Float{Pane: p.ID, Rect: t.cascade(floatRect)})
 		c.Focus(p.ID)
 	case NewTab:
 		c.addTab(&Tab{ID: newID(), Root: leaf(p.ID), Focus: p.ID})
 	default:
-		c.toWall(t, p.ID, "")
-		t.Wall.Big = ""
+		c.reveal(t, func() {
+			to := c.wallOf(t)
+			c.toWall(to, p.ID, "")
+			if to.Wall.Big = ""; to != t {
+				c.Say(name + " runs in the tab next to this one, which is locked")
+			}
+		})
 	}
 	c.Redraw()
 	return p
