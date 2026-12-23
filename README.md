@@ -196,7 +196,7 @@ in the command palette starts one.
 commands:              # in the command palette
   - name: Server
     run: make dev
-    place: wall        # wall (default), side, float, quick or tab
+    place: wall        # wall (default), side, down, float, quick or tab
     key: ctrl+cmd+y    # optional
     cwd: api           # optional, from this folder
   - name: Tests
@@ -285,7 +285,7 @@ it runs something this way.
 | `wait` | Wait for a text in the output or for the end, with the exit code |
 | `read`, `list` | Read a window, list them |
 | `send` | Type text or keys such as Ctrl+C |
-| `move`, `close` | Move a window to the wall, a tile, a floating window or a tab, close it |
+| `move`, `close` | Move a window to the wall, a tile on the right or below, a floating window or a tab, close it |
 | `open_file` | Show a file and line in the editor |
 | `open_page` | Show a web page, a folder or an HTML file, and read its text and its console |
 | `list_notes`, `read_note` | List the notes of the tab, read one |

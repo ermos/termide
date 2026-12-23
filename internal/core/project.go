@@ -28,7 +28,7 @@ const maxProjectFile = 256 << 10
 // ProjectTemplate starts a new file.
 const ProjectTemplate = `# Termide settings of this project.
 
-# In the command palette (⇧⌘P). place: wall, side, float, quick or tab.
+# In the command palette (⇧⌘P). place: wall, side, down, float, quick or tab.
 commands:
   - name: Tests
     run: echo "replace me with your tests"
@@ -140,9 +140,9 @@ func (p *Project) apply(y projectFile) error {
 		switch k.Place {
 		case "":
 			k.Place = OnWall
-		case OnWall, Side, Floating, Quick, NewTab:
+		case OnWall, Side, SplitD, Floating, Quick, NewTab:
 		default:
-			return fmt.Errorf("%s: unknown place %q, use wall, side, float, quick or tab", k.Name, k.Place)
+			return fmt.Errorf("%s: unknown place %q, use wall, side, down, float, quick or tab", k.Name, k.Place)
 		}
 		if k.Key != "" {
 			key, err := Chord(k.Key)
@@ -269,6 +269,9 @@ func (c *Core) RunNamed(name, command, cwd string, place Place) *Pane {
 	switch place {
 	case Side:
 		c.tile(t, p.ID, c.tileFocus(t), Row)
+		c.Focus(p.ID)
+	case SplitD:
+		c.tile(t, p.ID, c.tileFocus(t), Col)
 		c.Focus(p.ID)
 	case Floating, Quick:
 		p.Quick = place == Quick

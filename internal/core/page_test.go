@@ -77,3 +77,39 @@ func TestAgentPage(t *testing.T) {
 		t.Error("the page or its server is still there")
 	}
 }
+
+func TestPlaceDown(t *testing.T) {
+	c := newCore(t)
+	c.Lock()
+	defer c.Unlock()
+	me := c.OpenTab(c.Home, "")
+	tab := c.Tab()
+	under := func(what, above, below string) {
+		t.Helper()
+		if k := tab.Root.Kids; tab.Root.Dir != Col || len(k) != 2 || k[0].Pane != above || k[1].Pane != below {
+			t.Errorf("%s: %+v", what, tab.Root)
+		}
+		tab.Root = leaf(me.ID)
+		c.Focus(me.ID)
+	}
+
+	p := c.ShowWeb(Target{App: "today"}, SplitD, Rect{})
+	if tab.Focus != p.ID {
+		t.Error("the plugin has no focus")
+	}
+	under("plugin", me.ID, p.ID)
+
+	under("command", me.ID, c.RunNamed("dev", "true", c.Home, SplitD).ID)
+
+	// That of an agent goes under it and leaves the keyboard where it is.
+	c.Unlock()
+	res, err := c.handleRequest(agent.Request{Pane: me.ID, Kind: "run", Command: "true", Place: "down"})
+	c.Lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tab.Focus != me.ID {
+		t.Error("the keyboard moved")
+	}
+	under("agent", me.ID, res.Windows[0].ID)
+}

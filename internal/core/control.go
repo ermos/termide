@@ -261,7 +261,7 @@ func (c *Core) move(p, caller *Pane, place Place) error {
 	switch place {
 	case OnWall, "shelf": // which hid windows from the user
 		if p.Kind == Web {
-			return errors.New("a web page does not go in the wall, use side, float or tab")
+			return errors.New("a web page does not go in the wall, use side, down, float or tab")
 		}
 		if home.OnWall(p.ID) {
 			return nil
@@ -273,6 +273,8 @@ func (c *Core) move(p, caller *Pane, place Place) error {
 		})
 	case Side:
 		c.reveal(home, func() { take(); c.attach(home, caller.ID, p.ID) })
+	case SplitD:
+		c.reveal(home, func() { take(); c.tile(home, p.ID, caller.ID, Col) })
 	case Floating:
 		c.reveal(home, func() {
 			take()
@@ -284,7 +286,7 @@ func (c *Core) move(p, caller *Pane, place Place) error {
 			c.Tabs = slices.Insert(c.Tabs, c.after(home), &Tab{ID: newID(), Root: leaf(p.ID), Focus: p.ID})
 		})
 	default:
-		return fmt.Errorf("unknown place %q, use wall, side, float or tab", place)
+		return fmt.Errorf("unknown place %q, use wall, side, down, float or tab", place)
 	}
 	return nil
 }

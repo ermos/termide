@@ -27,7 +27,7 @@ type runInput struct {
 	Command string `json:"command" jsonschema:"shell command, run in the user's interactive shell"`
 	Title   string `json:"title,omitempty" jsonschema:"short name shown on the window, such as dev server"`
 	CWD     string `json:"cwd,omitempty" jsonschema:"directory, defaults to yours"`
-	Place   string `json:"place,omitempty" jsonschema:"wall (default, a grid of live windows next to you), side (a tile of its own), float (above the others, to draw attention) or tab"`
+	Place   string `json:"place,omitempty" jsonschema:"wall (default, a grid of live windows next to you), side (a tile of its own), down (a tile under your terminal), float (above the others, to draw attention) or tab"`
 	Window  string `json:"window,omitempty" jsonschema:"id of a finished window of yours to reuse"`
 	Wait    int    `json:"wait_seconds,omitempty" jsonschema:"wait up to this long for the command to end, 600 at most"`
 	Lines   int    `json:"lines,omitempty" jsonschema:"trailing lines of output to return, 80 by default"`
@@ -57,7 +57,7 @@ type sendInput struct {
 
 type moveInput struct {
 	Window string `json:"window" jsonschema:"window id"`
-	Place  string `json:"place" jsonschema:"wall, side, float or tab"`
+	Place  string `json:"place" jsonschema:"wall, side, down (under your terminal), float or tab"`
 }
 
 type openInput struct {
@@ -67,7 +67,7 @@ type openInput struct {
 
 type webInput struct {
 	Page  string `json:"page" jsonschema:"address such as localhost:3000, or path of a folder or an HTML file, which a small server then serves"`
-	Place string `json:"place,omitempty" jsonschema:"side (default), float or tab"`
+	Place string `json:"place,omitempty" jsonschema:"side (default), down (under your terminal), float or tab"`
 	Lines int    `json:"lines,omitempty" jsonschema:"lines of the page and of its console to return, 80 by default"`
 }
 

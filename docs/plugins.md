@@ -47,7 +47,7 @@ All are in the `termide` table.
 | `command { name, run, key }` | Add a command to the palette, with an optional shortcut that has ctrl or cmd. Those of Termide come first |
 | `on(event, fn)` | Follow an event, see below |
 | `every(seconds, fn)` | Call `fn` again and again, until it fails |
-| `run(command, { title, place, cwd })` | Run a command in a window and return its id. `place` is `wall` (default), `side`, `float`, `quick` or `tab`. A command that already runs under the same title is shown instead |
+| `run(command, { title, place, cwd })` | Run a command in a window and return its id. `place` is `wall` (default), `side`, `down`, `float`, `quick` or `tab`. A command that already runs under the same title is shown instead |
 | `exec(command, fn)` | Run a program out of sight, for a minute at most, then call `fn` with `{ code, out, err }`. `command` is a list, or a text for `sh` |
 | `windows()`, `focused()` | The terminals of the tab, the one in use or nil: `{ id, title, cwd, command, running, agent }` |
 | `output(id, lines)` | The last lines of a terminal |
@@ -96,7 +96,7 @@ The title of its window is its name, also when its folder is only served with ‚å
 | `name` | The only one that is required |
 | `entry` | First page, `index.html` by default |
 | `key` | Shortcut with ctrl or cmd. Those of Termide come first |
-| `place` | `float` (default), `side` or `tab` |
+| `place` | `float` (default), `side` for a tile on the right of the focused window, `down` for one below, or `tab` |
 | `width`, `height` | Size when it floats |
 | `permissions` | What it needs, see below |
 

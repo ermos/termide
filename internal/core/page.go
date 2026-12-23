@@ -72,6 +72,8 @@ func (c *Core) ShowWeb(w Target, place Place, r Rect) *Pane {
 		t.Floats = append(t.Floats, &Float{p.ID, t.cascade(r)})
 	case NewTab:
 		c.addTab(&Tab{ID: newID(), Root: leaf(p.ID), Focus: p.ID})
+	case SplitD:
+		c.tile(t, p.ID, c.tileFocus(t), Col)
 	default:
 		c.tile(t, p.ID, c.tileFocus(t), Row)
 	}
