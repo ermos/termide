@@ -23,6 +23,10 @@ var hookEvents = []string{
 	"Stop", "StopFailure", "Interrupt", "SubagentStart", "SubagentStop",
 }
 
+// EnvUnrecorded makes a shell keep what starts with a space out of its history. That
+// is how the commands of agents stay apart from those of the user.
+const EnvUnrecorded = "TERMIDE_UNRECORDED"
+
 const opencodeEnv = "OPENCODE_CONFIG_CONTENT"
 
 // permissionTimeout keeps a request answerable from Termide for a whole day.

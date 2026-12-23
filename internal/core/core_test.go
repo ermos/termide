@@ -220,6 +220,51 @@ func TestAgentWindows(t *testing.T) {
 	}
 }
 
+// What an agent runs stays out of the history of the user's shell, unlike what the
+// user types in the same window.
+func TestAgentHistory(t *testing.T) {
+	for _, sh := range []string{"zsh", "bash"} {
+		t.Run(sh, func(t *testing.T) {
+			c := newCore(t)
+			c.Config.Shell = "/bin/" + sh
+			c.Lock()
+			me := c.OpenTab(c.Home, "").ID
+			c.Unlock()
+			call := func(r agent.Request, output string) string {
+				t.Helper()
+				r.Pane = me
+				res, err := c.handleRequest(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				id := res.Windows[0].ID
+				eventually(t, c, output, func() bool {
+					p := c.Panes[id]
+					return strings.Contains(p.Screen.Tail(50), "\n"+output) && p.Finished && p.Session.AtShell()
+				})
+				time.Sleep(200 * time.Millisecond) // the line editor comes back after the prompt
+				return id
+			}
+			id := call(agent.Request{Kind: "run", Command: "echo agent-$((1+0))"}, "agent-1")
+			call(agent.Request{Kind: "run", Window: id, Command: "echo agent-$((1+1))\necho agent-$((1+2))"}, "agent-3")
+			call(agent.Request{Kind: "send", Window: id, Text: "echo age"}, "agent-3")
+			call(agent.Request{Kind: "send", Window: id, Text: "nt-$((2+2))", Keys: []string{"enter"}}, "agent-4")
+			c.Lock()
+			c.Input(id, "echo user-1\rfc -l 1 >~/hist\r")
+			c.Unlock()
+			var hist string
+			eventually(t, c, "the command of the user in the history", func() bool {
+				data, _ := os.ReadFile(filepath.Join(c.Home, "hist"))
+				hist = string(data)
+				return strings.Contains(hist, "echo user-1")
+			})
+			if strings.Contains(hist, "age") {
+				t.Errorf("history:\n%s", hist)
+			}
+		})
+	}
+}
+
 func TestRestore(t *testing.T) {
 	c := newCore(t)
 	c.Lock()

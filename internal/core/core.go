@@ -78,6 +78,7 @@ type Pane struct {
 	Agent    *agent.Agent  `json:"-"`
 	commands int
 	kept     bool // the user touched it, so it is not tidied away
+	typing   bool // its agent left a line to be completed
 }
 
 type Float struct {
@@ -332,7 +333,12 @@ func (c *Core) cwd() string {
 /* Windows */
 
 func (c *Core) newTerminal(cwd, input string) *Pane {
-	p := &Pane{ID: newID(), Kind: Terminal, CWD: cwd}
+	return c.newTerminalOf("", cwd, input)
+}
+
+// newTerminalOf opens a terminal for the agent in the window owner.
+func (c *Core) newTerminalOf(owner, cwd, input string) *Pane {
+	p := &Pane{ID: newID(), Kind: Terminal, CWD: cwd, Owner: owner}
 	c.Panes[p.ID] = p
 	c.start(p, input)
 	return p
@@ -348,6 +354,9 @@ func (c *Core) startWith(p *Pane, input, history string) {
 	vars := map[string]string{}
 	maps.Copy(vars, c.projectEnv(p.CWD))
 	maps.Copy(vars, map[string]string{agent.EnvSocket: c.socket, agent.EnvPane: p.ID, "PWD": p.CWD})
+	if p.Owner != "" {
+		vars[shell.EnvUnrecorded] = "1"
+	}
 	argv, env := c.shell.Command(c.Config.Shell, os.Environ(), vars)
 	s, err := c.terms.Start(term.Options{
 		ID: p.ID, Argv: argv, Env: env, CWD: p.CWD, Cols: 100, Rows: 30,
@@ -655,7 +664,16 @@ func (c *Core) Quick(command string) *Pane {
 }
 
 func (c *Core) run(command, cwd string) *Pane {
-	p := c.newTerminal(cwd, term.CommandLine(command))
+	return c.runInput("", command, cwd, term.CommandLine(command))
+}
+
+// runFor runs a command of the agent in the window owner.
+func (c *Core) runFor(owner, command, cwd string) *Pane {
+	return c.runInput(owner, command, cwd, unrecorded+term.CommandLine(command))
+}
+
+func (c *Core) runInput(owner, command, cwd, input string) *Pane {
+	p := c.newTerminalOf(owner, cwd, input)
 	p.Command = strings.TrimSpace(command)
 	return p
 }
