@@ -174,3 +174,33 @@ func (t *Tab) keepWidth(fold Size) {
 }
 
 func (t *Tab) notesWidth() float32 { return min(max(t.NotesW, 0.15), 0.7) }
+
+// MoveTab puts a tab, with its sub tabs, at a place among the others.
+func (c *Core) MoveTab(t *Tab, to int) {
+	current := c.Tab()
+	moved := c.Subs(t)
+	var groups [][]*Tab
+	for _, f := range c.Fronts() {
+		if subs := c.Subs(f); subs[0] != moved[0] {
+			groups = append(groups, subs)
+		}
+	}
+	groups = slices.Insert(groups, min(max(to, 0), len(groups)), moved)
+	c.Tabs = slices.Concat(groups...)
+	c.Active = max(0, slices.Index(c.Tabs, current))
+	c.Redraw()
+}
+
+// MoveSub puts a sub tab at a place among those of its tab.
+func (c *Core) MoveSub(t *Tab, to int) {
+	if t.Locked {
+		return
+	}
+	current := c.Tab()
+	subs := c.Subs(t)
+	first := slices.Index(c.Tabs, subs[0])
+	rest := slices.DeleteFunc(slices.Clone(subs), func(s *Tab) bool { return s == t })
+	copy(c.Tabs[first:], slices.Insert(rest, min(max(to, 0), len(rest)), t))
+	c.Active = max(0, slices.Index(c.Tabs, current))
+	c.Redraw()
+}

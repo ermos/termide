@@ -82,3 +82,33 @@ func TestSubTabs(t *testing.T) {
 		t.Errorf("left %+v", c.Tab())
 	}
 }
+
+func TestMoveTab(t *testing.T) {
+	c := newCore(t)
+	c.Lock()
+	defer c.Unlock()
+	c.OpenTab(c.Home, "")
+	a := c.Tab()
+	c.OpenSub(c.Home, "")
+	a2 := c.Tab()
+	c.OpenTab(c.Home, "")
+	b := c.Tab()
+	c.Focus(a.Focus)
+	c.OpenTab(c.Home, "") // after all the others, not after the current one
+	d := c.Tab()
+	is := func(want ...*Tab) {
+		t.Helper()
+		if !slices.Equal(c.Tabs, want) || c.Tab() != d {
+			t.Errorf("tabs %v, want %v", c.Tabs, want)
+		}
+	}
+	is(a, a2, b, d)
+	c.MoveTab(d, 0)
+	is(d, a, a2, b)
+	c.MoveTab(a2, 2)
+	is(d, b, a, a2)
+	c.MoveSub(a2, 0)
+	is(d, b, a2, a)
+	c.MoveTab(d, 9)
+	is(b, a2, a, d)
+}

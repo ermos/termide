@@ -75,11 +75,7 @@ func (c *Core) OpenSaved(s *SavedTab) {
 		s.Tab.Root, s.Tab.Focus = leaf(p.ID), p.ID
 		tabs = []*Tab{s.Tab}
 	}
-	at := 0
-	if now := c.Tab(); now != nil {
-		at = c.after(now)
-	}
-	c.Tabs = slices.Insert(c.Tabs, at, tabs...)
+	c.Tabs = append(c.Tabs, tabs...)
 	c.regroup()
 	front := tabs[0]
 	for _, t := range tabs {
