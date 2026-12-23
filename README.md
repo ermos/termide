@@ -130,11 +130,12 @@ opens as an image. Removing the link leaves the image in the folder.
 ## Web pages
 
 ⌘O shows a web page in a window: an address such as `localhost:3000`, a folder or an HTML
-file. `termide web`, or `termide web dist`, does it from a terminal. A folder menu in the
-sidebar has it too, and so does the menu of a port.
+file. `termide web`, or `termide web dist`, does it from a terminal. "Start a web
+server here" is in the menu of a right click on a terminal, for its current folder, and on a
+folder of the sidebar. The menu of a port shows its page.
 
-A folder is served by a small HTTP server that Termide starts for it. It shows
-`index.html`, or the list of the files if there is none, and the page loads again when a
+A folder is served whole, with everything under it, by a small HTTP server that runs until
+the window is closed. It opens on `index.html`, or on the list of the files if there is none, and the page loads again when a
 file it uses changes. The server only answers this machine, only reads, and leaves out
 hidden files such as `.env` and links that lead out of the folder.
 

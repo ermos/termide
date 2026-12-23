@@ -80,6 +80,15 @@ func (u *UI) showWeb(s string) {
 	u.core.ShowWeb(w, core.Side, core.Rect{})
 }
 
+// serveFrom serves the folder of a terminal and shows it.
+func (u *UI) serveFrom(p *core.Pane) {
+	dir := p.CWD
+	if p.Agent != nil && p.Agent.CWD != "" {
+		dir = p.Agent.CWD
+	}
+	u.showWeb(dir)
+}
+
 // showPack opens the window of a plugin.
 func (u *UI) showPack(p *web.Pack) {
 	place := map[string]core.Place{"side": core.Side, "tab": core.NewTab}[p.Place]

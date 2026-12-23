@@ -703,6 +703,7 @@ func (u *UI) windowMenu(p *core.Pane, floating bool) {
 	}
 	if p.Kind == core.Terminal {
 		items = append(items, menuItem{"Put in the wall\t⌘M", func() { u.core.ToWall(p.ID) }})
+		items = append(items, menuItem{"Start a web server here", func() { u.serveFrom(p) }})
 	}
 	if p.Kind == core.Web && p.Page != nil {
 		items = append(u.webMenu(p, p.Page.Info()), items...)

@@ -175,3 +175,37 @@ termide.exec(["echo", "hi"]).then(async r => document.title = r.code + r.out.tri
 	d.plugins.Refresh(d.plugins.Fingerprint())
 	d.page("its new files", func(i web.Info) bool { return i.Title == "new" })
 }
+
+// The menu of a terminal serves its whole folder.
+func TestWebServerMenu(t *testing.T) {
+	needChrome(t)
+	d := newDriver(t, "")
+	if err := os.MkdirAll(filepath.Join(d.home, "css"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"index.html": `<link rel="stylesheet" href="css/a.css"><script>onload = () => document.title = getComputedStyle(document.body).color</script><body>`,
+		"css/a.css":  "body { color: rgb(1, 2, 3) }",
+	} {
+		if err := os.WriteFile(filepath.Join(d.home, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.mouseAt(pointer.Press, middle(d.area("term:"+d.focused().ID)), pointer.ButtonSecondary, 0)
+	m, ok := d.overlay.(*menu)
+	if !ok {
+		t.Fatal("there is no menu")
+	}
+	d.step()
+	d.shot("49-web-menu")
+	for i, it := range m.items {
+		if it.title == "Start a web server here" {
+			m.pick(d.UI, i)
+			break
+		}
+	}
+	d.page("the page with its style", func(i web.Info) bool { return i.Title == "rgb(1, 2, 3)" })
+	if p := d.focused(); p.Site != d.home {
+		t.Errorf("served %q", p.Site)
+	}
+}
