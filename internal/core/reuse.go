@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -8,6 +9,9 @@ import (
 
 	"github.com/ermos/termide/internal/term"
 )
+
+// maxWindows is how many terminals the agents of a tab may have open.
+const maxWindows = 4
 
 // alreadyRuns is what an agent reads when it starts something twice.
 const alreadyRuns = `This command already runs in this window, so no other one was opened. To start it again, press ctrl+c there with "send" first.`
@@ -58,6 +62,49 @@ func (c *Core) windowFor(caller *Pane, command, cwd string, place Place) (p *Pan
 		}
 	}
 	return p, false
+}
+
+// makeRoom makes sure that an agent may open one more terminal, by closing a finished
+// one if there are too many. Those that the user typed in are theirs and do not count.
+func (c *Core) makeRoom(caller *Pane) error {
+	home := c.TabOf(caller.ID)
+	for {
+		var open []string
+		var old *Pane
+		best := 0
+		for _, t := range c.Tabs {
+			for _, id := range t.Panes() {
+				o := c.Panes[id]
+				if o == nil || o.Kind != Terminal || o.Owner == "" || o.kept ||
+					o.Owner != caller.ID && t != home && t.Annex != home.ID {
+					continue
+				}
+				open = append(open, fmt.Sprintf("%s (%s)", id, c.Label(o)))
+				if !o.Finished && !o.Exited || o.Screen.LastCommand().Running || t.Fixed(id) ||
+					t.Wall != nil && t.Wall.Big == id || t == c.Tab() && t.Focus == id {
+					continue
+				}
+				rank := 1
+				if o.seen {
+					rank += 2
+				}
+				if o.Code == 0 {
+					rank++
+				}
+				if rank > best {
+					old, best = o, rank
+				}
+			}
+		}
+		if len(open) < maxWindows {
+			return nil
+		}
+		if old == nil {
+			return fmt.Errorf("%d windows are open already, which is the most: %s. Run this in your built-in shell, or close one that the user no longer needs",
+				len(open), strings.Join(open, ", "))
+		}
+		c.Close(old.ID)
+	}
 }
 
 // rerun runs a command of an agent in a window that is done, from the folder cwd if it

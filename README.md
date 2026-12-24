@@ -70,8 +70,8 @@ Click one to enlarge it, and press Escape to put it back. Type to use it: Escape
 belongs to its program, and ⇧Escape puts it back. From the grid, the arrows and Enter do
 the same. A failed command has a red frame.
 
-Agents open their windows there, next to them. Finished ones stay in sight. From nine
-windows on, those of agents that succeeded make room for new ones.
+Agents open their windows there, next to them. They have four at
+most, for what keeps running: finished ones make room for new ones.
 
 ## Ports
 
@@ -253,7 +253,7 @@ are open when Termide quits come back the same way without being saved.
 Type `claude` in any terminal: Termide follows it without any setup.
 
 - **Windows**: Claude gets tools to run commands in windows next to its own
-  instead of hidden shells. See below.
+  when they keep running, such as servers. See below.
 - **Status**: working, needs you, done or failed, with the current tool and the
   context usage. Notifications and a Dock badge when Termide is in the background.
 - **Sidebar**: hidden until you ask for it with ⌘B or its icon. It shows the agents,
@@ -288,7 +288,8 @@ answered in the terminal.
 ## MCP server
 
 `termide mcp` is added to every Claude Code and opencode session started in Termide,
-with the instruction to run programs in windows rather than in a hidden shell. Your own
+with the instruction to run in windows what keeps running, such as servers, watchers and
+logs. Tests, linters and builds stay in the shell of the agent. Your own
 `--append-system-prompt` or `OPENCODE_CONFIG_CONTENT` replaces it. opencode asks before
 it runs something this way.
 
@@ -310,7 +311,8 @@ of its tab only. `list`, `read`, `wait` and the tools for notes are allowed with
 asking. The others go through the permission rules of Claude, so
 `run` is as guarded as its Bash tool. Your focus never moves on its own.
 
-Windows do not pile up. A command goes to a finished window whose result the agent has
+Windows do not pile up. Agents have four terminals at most in a tab. When all of them
+are busy, the agent is told to use its own shell or to close one. A command goes to a finished window whose result the agent has
 read, and one that already runs, even in a window of yours, is not started twice. Pages
 replace each other in one window. Agents pass `new_window` to show things side by side.
 What you typed in, enlarged or are using is left alone.

@@ -75,6 +75,46 @@ func TestReuse(t *testing.T) {
 	}
 }
 
+func TestWindowLimit(t *testing.T) {
+	c := newCore(t)
+	c.Lock()
+	me := c.OpenTab(c.Home, "").ID
+	c.Unlock()
+	run := func(command, place string, wait int) (string, error) {
+		res, err := c.handleRequest(agent.Request{Pane: me, Kind: "run", Command: command, Place: place, Timeout: wait, New: true})
+		if err != nil {
+			return "", err
+		}
+		return res.Windows[0].ID, nil
+	}
+	var ids []string
+	for _, command := range []string{"sleep 60", "false", "true", "sleep 60"} {
+		wait := 10
+		if command == "sleep 60" {
+			wait = 0
+		}
+		id, err := run(command, "", wait)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	// Those that are done leave, the failure last, and never a server.
+	for _, gone := range []string{ids[2], ids[1]} {
+		if _, err := run("sleep 60", "", 0); err != nil || c.Panes[gone] != nil || c.Panes[ids[0]] == nil {
+			t.Errorf("no room was made: %v", err)
+		}
+	}
+	for _, place := range []string{"", "side", "tab"} {
+		if _, err := run("sleep 60", place, 0); err == nil {
+			t.Errorf("a fifth window in %q", place)
+		}
+	}
+	if n := len(c.Tab().Wall.Cams); n != maxWindows {
+		t.Errorf("%d windows", n)
+	}
+}
+
 func TestSameAddress(t *testing.T) {
 	for _, a := range []string{"http://localhost:3000", "http://127.0.0.1:3000/", "http://0.0.0.0:3000/index.html", "http://[::1]:3000"} {
 		if !sameAddress(a, "http://localhost:3000/") {

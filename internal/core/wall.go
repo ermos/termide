@@ -4,10 +4,6 @@ import (
 	"slices"
 )
 
-// maxCams is how many windows a wall holds before the finished ones of agents
-// make room for new ones.
-const maxCams = 9
-
 // Wall is a tile that shows many terminals at once, like the screens of a control
 // room. One of them can take all of it.
 type Wall struct {
@@ -149,22 +145,6 @@ func (c *Core) ClearWall() {
 	}
 	for _, id := range slices.Clone(t.Wall.Cams) {
 		if p := c.Panes[id]; p.Finished || p.Exited {
-			c.Close(id)
-		}
-	}
-}
-
-// makeRoom closes the oldest finished windows of agents when the wall is full.
-// Failures and what the user touched stay.
-func (c *Core) makeRoom(t *Tab) {
-	if t.Wall == nil {
-		return
-	}
-	for _, id := range slices.Clone(t.Wall.Cams) {
-		if t.Wall == nil || len(t.Wall.Cams) < maxCams {
-			return
-		}
-		if p := c.Panes[id]; p.Owner != "" && p.Finished && p.Code == 0 && !p.kept && t.Wall.Big != id {
 			c.Close(id)
 		}
 	}

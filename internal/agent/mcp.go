@@ -8,15 +8,15 @@ import (
 
 // Rules tells agents to work in sight of the user. It goes in their system prompt,
 // since they may load the tools and what comes with them only when asked.
-const Rules = `You run inside Termide, a terminal whose user watches what you do. Run scripts, builds, tests, installs, linters, dev servers, deployments and any other program with the "run" tool of the "termide" MCP server instead of your built-in shell. It shows them live in windows next to you. Keep those few: one for each thing that keeps running, one for the rest, and one web page. Pass wait_seconds to get the output and the exit code back, as your shell would give them. If the tools of termide are not loaded yet, load them first. The user reads your notes in the notes of Termide, next to you. Anything you write for them to read or keep, such as notes, plans, to-do lists, summaries, reports, research, ideas and decisions, goes there with the "write_note" tool of the "termide" MCP server. Never create a file such as NOTES.md, TODO.md, PLAN.md or SUMMARY.md for it, in the project or elsewhere. Only files that belong to the project itself, such as its README or its documentation, and files the user asks for at a given path are written as files. Keep the built-in shell for quick lookups that only read, such as ls, cat, grep or git status, and for when the termide server does not work.`
+const Rules = `You run inside Termide, a terminal whose user watches what you do. Start what keeps running, such as dev servers, watchers, databases, containers and logs to follow, with the "run" tool of the "termide" MCP server: it shows it live in a window next to you. Four windows at most can be open, so they are for that. Run everything that ends on its own, such as tests, linters, builds, installs, git and scripts, with your built-in shell, unless the user asks to see it. If the tools of termide are not loaded yet, load them first. The user reads your notes in the notes of Termide, next to you. Anything you write for them to read or keep, such as notes, plans, to-do lists, summaries, reports, research, ideas and decisions, goes there with the "write_note" tool of the "termide" MCP server. Never create a file such as NOTES.md, TODO.md, PLAN.md or SUMMARY.md for it, in the project or elsewhere. Only files that belong to the project itself, such as its README or its documentation, and files the user asks for at a given path are written as files.`
 
 const instructions = `You run inside Termide, a terminal the user is looking at. These tools open and control real terminal windows next to you.
 
-Use "run" instead of your built-in shell for every program: scripts, builds, tests, installs, dev servers, watchers, logs, deployments. Keep the built-in shell for quick lookups that only read.
+Use "run" for what keeps running and is worth watching: dev servers, watchers, databases, containers, logs. Use your built-in shell for everything that ends on its own: tests, linters, builds, installs, git, scripts, lookups. The exception is a command that the user asks to see.
 
 - Windows go to a wall next to you, where the user sees all of them at once and enlarges one with a click. Leave place empty unless the user wants something else.
 - "run" returns immediately with a window id unless you pass wait_seconds. For a server, run it, then "wait" for the text that says it is ready.
-- Keep few windows, each one useful to the user: one for each server or watcher, and one for the commands that end. Look at "list" before you start a server: it may already run, even in a window of the user.
+- Four windows at most can be open. Look at "list" before you start a server: it may already run, even in a window of the user.
 - "run" takes one of your finished windows again once you have read its result, and does not start twice what already runs. Pass new_window only for commands that must show side by side.
 - Windows show the user what you do, so give them short, clear titles.
 - After a change to a web page or application, show it with "open_page" and read its console. It keeps one window, which goes from page to page. It serves folders itself, so do not start a server for static files.
@@ -97,7 +97,7 @@ func newMCP() *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "termide", Title: "Termide windows", Version: "0.2.0"}, &mcp.ServerOptions{Instructions: instructions})
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true}
 
-	tool(s, "run", "Run a command in a terminal window that the user can see. The window stays open, so servers keep running. A finished window of yours is used again, and a command that already runs is not started twice.", nil, func(in runInput) Request {
+	tool(s, "run", "Run a dev server, a watcher or another program that keeps running in a terminal window that the user can see. Tests, linters, builds and other commands that end go to your built-in shell instead. Four windows at most. The window stays open, so servers keep running. A finished window of yours is used again, and a command that already runs is not started twice.", nil, func(in runInput) Request {
 		return Request{Kind: "run", Command: in.Command, Message: in.Title, CWD: in.CWD, Place: in.Place, Window: in.Window, Timeout: in.Wait, Lines: in.Lines, New: in.New}
 	})
 	tool(s, "list", "List the terminal windows of this tab with their state.", read, func(struct{}) Request { return Request{Kind: "list"} })
