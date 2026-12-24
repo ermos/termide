@@ -41,12 +41,14 @@ type Request struct {
 	Timeout int      `json:"timeout,omitempty"`
 	Old     string   `json:"old,omitempty"`   // text that Text replaces in a note
 	Owned   bool     `json:"owned,omitempty"` // the window belongs to the agent
+	New     bool     `json:"new,omitempty"`   // in a window of its own, even if another one would do
 }
 
 type Response struct {
 	Error   string   `json:"error,omitempty"`
 	Windows []Window `json:"windows,omitempty"`
 	Notes   []Note   `json:"notes,omitempty"`
+	Message string   `json:"message,omitempty"`
 }
 
 // Note is a note of the user.

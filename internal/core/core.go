@@ -85,8 +85,10 @@ type Pane struct {
 	Page     *web.Page     `json:"-"` // started when it is first shown
 	Pack     *web.Pack     `json:"-"` // that Page shows
 	commands int
-	kept     bool // the user touched it, so it is not tidied away
-	typing   bool // its agent left a line to be completed
+	kept     bool   // the user touched it, so it is not tidied away
+	typing   bool   // its agent left a line to be completed
+	seen     bool   // its agent read the end of its command
+	ranIn    string // the folder that command started in
 }
 
 type Float struct {
@@ -720,7 +722,7 @@ func (c *Core) runFor(owner, command, cwd string) *Pane {
 
 func (c *Core) runInput(owner, command, cwd, input string) *Pane {
 	p := c.newTerminalOf(owner, cwd, input)
-	p.Command = strings.TrimSpace(command)
+	p.Command, p.ranIn = strings.TrimSpace(command), cwd
 	return p
 }
 

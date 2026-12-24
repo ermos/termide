@@ -294,7 +294,7 @@ it runs something this way.
 
 | Tool | Use |
 | --- | --- |
-| `run` | Run a command in a visible window, optionally wait for it |
+| `run` | Run a command in a visible window, a finished one if there is, optionally wait for it |
 | `wait` | Wait for a text in the output or for the end, with the exit code |
 | `read`, `list` | Read a window, list them |
 | `send` | Type text or keys such as Ctrl+C |
@@ -309,6 +309,11 @@ in, moves or closes only the ones it opened. It sees and changes the notes
 of its tab only. `list`, `read`, `wait` and the tools for notes are allowed without
 asking. The others go through the permission rules of Claude, so
 `run` is as guarded as its Bash tool. Your focus never moves on its own.
+
+Windows do not pile up. A command goes to a finished window whose result the agent has
+read, and one that already runs, even in a window of yours, is not started twice. Pages
+replace each other in one window. Agents pass `new_window` to show things side by side.
+What you typed in, enlarged or are using is left alone.
 
 Any other MCP client started inside a Termide terminal can use `termide mcp` too.
 

@@ -58,7 +58,7 @@ func (c *Core) ShowWeb(w Target, place Place, r Rect) *Pane {
 		return nil
 	}
 	for _, id := range t.Panes() {
-		if p := c.Panes[id]; p != nil && p.Kind == Web && p.shows(w) {
+		if p := c.Panes[id]; p != nil && p.Kind == Web && c.shows(p, w) {
 			c.Focus(id)
 			return p
 		}
@@ -79,13 +79,6 @@ func (c *Core) ShowWeb(w Target, place Place, r Rect) *Pane {
 	}
 	c.Focus(p.ID)
 	return p
-}
-
-func (p *Pane) shows(w Target) bool {
-	if w.App != "" || p.App != "" {
-		return p.App == w.App
-	}
-	return p.Site == w.Site && p.URL == w.URL
 }
 
 func (c *Core) newWeb(w Target, owner string) *Pane {
@@ -303,11 +296,14 @@ func (c *Core) controlWeb(caller *Pane, r agent.Request) (agent.Response, error)
 		return agent.Response{}, c.StartPage(p)
 	}
 	c.syncPages()
-	for _, p := range c.Panes {
-		if p.Kind == Web && p.Owner == caller.ID && p.shows(w) && p.Page != nil {
+	if p, same := c.pageFor(caller, w, r.New); p != nil {
+		switch {
+		case !same:
+			c.GoWeb(p, w)
+		case p.Page != nil:
 			p.Page.Reload()
-			return c.readPage(p, caller, r.Lines)
 		}
+		return c.readPage(p, caller, r.Lines)
 	}
 	p := c.newWeb(w, caller.ID)
 	place := Place(r.Place)

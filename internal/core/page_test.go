@@ -63,6 +63,24 @@ func TestAgentPage(t *testing.T) {
 	if res, err = call(agent.Request{Kind: "web", Path: dir, Owned: true}); err != nil || res.Windows[0].ID != w.ID || res.Windows[0].Output != "Two" {
 		t.Errorf("again: %+v %v", res, err)
 	}
+	// Other pages take its place, unless both are needed.
+	if err := os.WriteFile(filepath.Join(dir, "b.html"), []byte("<p>Three</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range []string{filepath.Join(dir, "b.html"), strings.TrimSuffix(c.sites[dir].URL, "/"), filepath.Join(dir, "index.html")} {
+		want := "Two"
+		if strings.HasSuffix(page, "b.html") {
+			want = "Three"
+		}
+		if res, err = call(agent.Request{Kind: "web", Path: page, Owned: true}); err != nil || res.Windows[0].ID != w.ID || res.Windows[0].Output != want {
+			t.Errorf("%s: %+v %v", page, res, err)
+		}
+	}
+	if res, err = call(agent.Request{Kind: "web", Path: filepath.Join(dir, "b.html"), Owned: true, New: true}); err != nil || res.Windows[0].ID == w.ID {
+		t.Errorf("another: %+v %v", res, err)
+	} else if _, err = call(agent.Request{Kind: "close", Window: res.Windows[0].ID}); err != nil {
+		t.Error(err)
+	}
 	if _, err := call(agent.Request{Kind: "send", Window: w.ID, Text: "x"}); err == nil {
 		t.Error("text was sent to a page")
 	}

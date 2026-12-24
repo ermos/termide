@@ -200,7 +200,7 @@ func TestAgentWindows(t *testing.T) {
 
 	// Everything goes to the wall, and stays there once finished.
 	for range 2 {
-		if _, err := call(agent.Request{Kind: "run", Command: "sleep 60"}); err != nil {
+		if _, err := call(agent.Request{Kind: "run", Command: "sleep 60", New: true}); err != nil {
 			t.Fatal(err)
 		}
 	}

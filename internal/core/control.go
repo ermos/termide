@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/ermos/termide/internal/agent"
-	"github.com/ermos/termide/internal/term"
 	"github.com/ermos/termide/internal/vt"
 	"github.com/ermos/termide/internal/web"
 )
@@ -142,7 +141,7 @@ func (c *Core) describe(p, caller *Pane, lines int) agent.Window {
 	case cmd.Count > 0:
 		w.State, w.ExitCode = "finished", &cmd.Code
 	}
-	if lines > 0 {
+	if lines > 0 && !p.starting() {
 		// The output of a command is more useful than the prompts around it.
 		if !p.Screen.View(0, nil).Alt && (cmd.Running || cmd.Count > 0 && cmd.Text != "") {
 			w.Output = p.Screen.CommandOutput(lines)
@@ -156,6 +155,9 @@ func (c *Core) describe(p, caller *Pane, lines int) agent.Window {
 func (c *Core) window(p, caller *Pane, lines int) agent.Response {
 	if lines <= 0 {
 		lines = defaultLines
+	}
+	if p.Owner == caller.ID && p.Finished {
+		p.seen = true
 	}
 	return agent.Response{Windows: []agent.Window{c.describe(p, caller, min(lines, maxLines))}}
 }
@@ -204,29 +206,41 @@ func (c *Core) controlRun(caller *Pane, r agent.Request) (agent.Response, error)
 	if strings.TrimSpace(r.Command) == "" {
 		return agent.Response{}, errors.New("the command is empty")
 	}
+	cwd := r.CWD
+	if cwd == "" {
+		if cwd = caller.CWD; caller.Agent != nil && caller.Agent.CWD != "" {
+			cwd = caller.Agent.CWD
+		}
+	} else if !filepath.IsAbs(cwd) {
+		cwd = filepath.Join(caller.CWD, cwd)
+	}
+	if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
+		return agent.Response{}, fmt.Errorf("%s is not a directory", cwd)
+	}
 	var p *Pane
+	running := false
 	if r.Window != "" {
 		var err error
 		if p, err = c.owned(caller, r.Window); err != nil {
 			return agent.Response{}, err
 		}
 		if p.Session == nil || p.Screen.LastCommand().Running || p.Command != "" && !p.Finished {
-			return agent.Response{}, fmt.Errorf("window %q is busy, open another one", r.Window)
+			return agent.Response{}, fmt.Errorf("window %q is busy, leave window empty", r.Window)
 		}
-		p.Command, p.Finished, p.kept = strings.TrimSpace(r.Command), false, false
-		p.Session.Write(unrecorded + term.CommandLine(r.Command))
-	} else {
-		cwd := r.CWD
-		if cwd == "" {
-			if cwd = caller.CWD; caller.Agent != nil && caller.Agent.CWD != "" {
-				cwd = caller.Agent.CWD
-			}
-		} else if !filepath.IsAbs(cwd) {
-			cwd = filepath.Join(caller.CWD, cwd)
+		if r.CWD == "" {
+			cwd = "" // where it is
 		}
-		if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
-			return agent.Response{}, fmt.Errorf("%s is not a directory", cwd)
+	} else if !r.New {
+		p, running = c.windowFor(caller, r.Command, cwd, Place(r.Place))
+	}
+	switch {
+	case running:
+	case p != nil:
+		if p.Command != strings.TrimSpace(r.Command) {
+			p.Name = "" // it was that of the command before
 		}
+		c.rerun(p, r.Command, cwd)
+	default:
 		p = c.runFor(caller.ID, r.Command, cwd)
 		place := Place(r.Place)
 		if place == "" {
@@ -237,7 +251,7 @@ func (c *Core) controlRun(caller *Pane, r agent.Request) (agent.Response, error)
 			return agent.Response{}, err
 		}
 	}
-	if r.Message != "" {
+	if r.Message != "" && !running {
 		p.Name = r.Message
 	}
 	if r.Timeout > 0 {
@@ -246,7 +260,11 @@ func (c *Core) controlRun(caller *Pane, r agent.Request) (agent.Response, error)
 			return agent.Response{}, err
 		}
 	}
-	return c.window(p, caller, r.Lines), nil
+	res := c.window(p, caller, r.Lines)
+	if running {
+		res.Message = alreadyRuns
+	}
+	return res, nil
 }
 
 var errLocked = errors.New("the user locked this tab, its windows stay where they are")
@@ -434,7 +452,7 @@ func (c *Core) wait(id, text string, seconds int) (*Pane, error) {
 		}
 		cmd := p.Screen.LastCommand()
 		over := p.Exited || !cmd.Running && (p.Command == "" || p.Finished)
-		if over || text != "" && strings.Contains(p.Screen.CommandOutput(maxLines), text) {
+		if over || text != "" && !p.starting() && strings.Contains(p.Screen.CommandOutput(maxLines), text) {
 			return p, nil
 		}
 		left := time.Until(deadline)
