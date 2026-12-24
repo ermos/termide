@@ -8,7 +8,7 @@ import (
 
 // Rules tells agents to work in sight of the user. It goes in their system prompt,
 // since they may load the tools and what comes with them only when asked.
-const Rules = `You run inside Termide, a terminal whose user watches what you do. Run scripts, builds, tests, installs, linters, dev servers, deployments and any other program with the "run" tool of the "termide" MCP server instead of your built-in shell. It shows them live in a wall of windows next to you. Pass wait_seconds to get the output and the exit code back, as your shell would give them. If the tools of termide are not loaded yet, load them first. The user reads your notes in the notes of Termide, next to you. Anything you write for them to read or keep, such as notes, plans, to-do lists, summaries, reports, research, ideas and decisions, goes there with the "write_note" tool of the "termide" MCP server. Never create a file such as NOTES.md, TODO.md, PLAN.md or SUMMARY.md for it, in the project or elsewhere. Only files that belong to the project itself, such as its README or its documentation, and files the user asks for at a given path are written as files. Keep the built-in shell for quick lookups that only read, such as ls, cat, grep or git status, and for when the termide server does not work.`
+const Rules = `You run inside Termide, a terminal whose user watches what you do. Run scripts, builds, tests, installs, linters, dev servers, deployments and any other program with the "run" tool of the "termide" MCP server instead of your built-in shell. It shows them live in windows next to you. Keep those few: one for each thing that keeps running, one for the rest, and one web page. Pass wait_seconds to get the output and the exit code back, as your shell would give them. If the tools of termide are not loaded yet, load them first. The user reads your notes in the notes of Termide, next to you. Anything you write for them to read or keep, such as notes, plans, to-do lists, summaries, reports, research, ideas and decisions, goes there with the "write_note" tool of the "termide" MCP server. Never create a file such as NOTES.md, TODO.md, PLAN.md or SUMMARY.md for it, in the project or elsewhere. Only files that belong to the project itself, such as its README or its documentation, and files the user asks for at a given path are written as files. Keep the built-in shell for quick lookups that only read, such as ls, cat, grep or git status, and for when the termide server does not work.`
 
 const instructions = `You run inside Termide, a terminal the user is looking at. These tools open and control real terminal windows next to you.
 
@@ -16,9 +16,10 @@ Use "run" instead of your built-in shell for every program: scripts, builds, tes
 
 - Windows go to a wall next to you, where the user sees all of them at once and enlarges one with a click. Leave place empty unless the user wants something else.
 - "run" returns immediately with a window id unless you pass wait_seconds. For a server, run it, then "wait" for the text that says it is ready.
-- Reuse a finished window by passing its id to "run" instead of opening a new one.
+- Keep few windows, each one useful to the user: one for each server or watcher, and one for the commands that end. Look at "list" before you start a server: it may already run, even in a window of the user.
+- "run" takes one of your finished windows again once you have read its result, and does not start twice what already runs. Pass new_window only for commands that must show side by side.
 - Windows show the user what you do, so give them short, clear titles.
-- After a change to a web page or application, show it with "open_page" and read its console.
+- After a change to a web page or application, show it with "open_page" and read its console. It keeps one window, which goes from page to page. It serves folders itself, so do not start a server for static files.
 - Close windows that are no longer useful, and leave servers the user needs running.
 
 Notes are Markdown pages that this tab shares with the user, who opens them with ⌘N. Write there everything meant for the user to read or keep: notes, plans, to-do lists, summaries, reports, ideas. Do not create loose files for that. Give each subject its own note with a short, clear name, look at "list_notes" before starting another one, and begin a new note with a "# " heading. Tick a task by replacing its "- [ ]" with "- [x]". Leave what the user wrote as it is unless they ask.`
@@ -28,7 +29,8 @@ type runInput struct {
 	Title   string `json:"title,omitempty" jsonschema:"short name shown on the window, such as dev server"`
 	CWD     string `json:"cwd,omitempty" jsonschema:"directory, defaults to yours"`
 	Place   string `json:"place,omitempty" jsonschema:"wall (default, a grid of live windows next to you), side (a tile of its own), down (a tile under your terminal), float (above the others, to draw attention) or tab"`
-	Window  string `json:"window,omitempty" jsonschema:"id of a finished window of yours to reuse"`
+	Window  string `json:"window,omitempty" jsonschema:"id of a finished window of yours to run it in, chosen for you if empty"`
+	New     bool   `json:"new_window,omitempty" jsonschema:"open another window even if one of yours is free or already runs this, only to show commands side by side"`
 	Wait    int    `json:"wait_seconds,omitempty" jsonschema:"wait up to this long for the command to end, 600 at most"`
 	Lines   int    `json:"lines,omitempty" jsonschema:"trailing lines of output to return, 80 by default"`
 }
@@ -67,7 +69,8 @@ type openInput struct {
 
 type webInput struct {
 	Page  string `json:"page" jsonschema:"address such as localhost:3000, or path of a folder or an HTML file, which a small server then serves"`
-	Place string `json:"place,omitempty" jsonschema:"side (default), down (under your terminal), float or tab"`
+	Place string `json:"place,omitempty" jsonschema:"side (default), down (under your terminal), float or tab, for a new window"`
+	New   bool   `json:"new_window,omitempty" jsonschema:"keep the page you already show and open this one next to it, only if the user needs both"`
 	Lines int    `json:"lines,omitempty" jsonschema:"lines of the page and of its console to return, 80 by default"`
 }
 
@@ -94,8 +97,8 @@ func newMCP() *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "termide", Title: "Termide windows", Version: "0.2.0"}, &mcp.ServerOptions{Instructions: instructions})
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true}
 
-	tool(s, "run", "Run a command in a terminal window that the user can see. The window stays open, so servers keep running.", nil, func(in runInput) Request {
-		return Request{Kind: "run", Command: in.Command, Message: in.Title, CWD: in.CWD, Place: in.Place, Window: in.Window, Timeout: in.Wait, Lines: in.Lines}
+	tool(s, "run", "Run a command in a terminal window that the user can see. The window stays open, so servers keep running. A finished window of yours is used again, and a command that already runs is not started twice.", nil, func(in runInput) Request {
+		return Request{Kind: "run", Command: in.Command, Message: in.Title, CWD: in.CWD, Place: in.Place, Window: in.Window, Timeout: in.Wait, Lines: in.Lines, New: in.New}
 	})
 	tool(s, "list", "List the terminal windows of this tab with their state.", read, func(struct{}) Request { return Request{Kind: "list"} })
 	tool(s, "read", "Read the output of a window: that of its last command, or the screen of a full screen program.", read, func(in readInput) Request {
@@ -119,8 +122,8 @@ func newMCP() *mcp.Server {
 	tool(s, "open_file", "Show a file to the user in the editor, at a line.", nil, func(in openInput) Request {
 		return Request{Kind: "open", Path: in.Path, Line: in.Line}
 	})
-	tool(s, "open_page", "Show a web page to the user in a window drawn by Chrome, and return its text with its console, errors included. Use it to show and check what you build for the web. A folder is served as it is, and its pages load again when their files change. Opening the same page again loads it again; \"read\" returns what it says now.", nil, func(in webInput) Request {
-		return Request{Kind: "web", Path: in.Page, Place: in.Place, Lines: in.Lines, Owned: true}
+	tool(s, "open_page", "Show a web page to the user in a window drawn by Chrome, and return its text with its console, errors included. Use it to show and check what you build for the web. A folder is served as it is, and its pages load again when their files change. It takes the place of the page you showed before. Opening the same page again loads it again; \"read\" returns what it says now.", nil, func(in webInput) Request {
+		return Request{Kind: "web", Path: in.Page, Place: in.Place, Lines: in.Lines, New: in.New, Owned: true}
 	})
 	tool(s, "list_notes", "List the notes of this tab, the last one changed first.", read, func(struct{}) Request { return Request{Kind: "notes"} })
 	tool(s, "read_note", "Read a note of this tab.", read, func(in noteInput) Request {
