@@ -241,6 +241,9 @@ func (c *Core) controlRun(caller *Pane, r agent.Request) (agent.Response, error)
 		}
 		c.rerun(p, r.Command, cwd)
 	default:
+		if err := c.makeRoom(caller); err != nil {
+			return agent.Response{}, err
+		}
 		p = c.runFor(caller.ID, r.Command, cwd)
 		place := Place(r.Place)
 		if place == "" {
@@ -301,7 +304,6 @@ func (c *Core) move(p, caller *Pane, place Place) error {
 		c.reveal(home, func() {
 			take()
 			to := c.wallOf(home)
-			c.makeRoom(to)
 			c.toWall(to, p.ID, caller.ID)
 		})
 	case Side:
