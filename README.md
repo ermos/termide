@@ -35,7 +35,8 @@ A tab holds tiles, floating windows and a wall.
 Double click the empty part of the top bar to zoom the application, and drag it to
 move it. Drag a floating window by its header and resize it by its edges.
 
-Drag a tab or a sub tab along its bar to put it elsewhere. New tabs open at the end.
+Drag a tab or a sub tab along its bar to put it elsewhere. New tabs open at the end,
+in your home folder. Splits and sub tabs keep the folder of the current terminal.
 
 ## Sub tabs
 

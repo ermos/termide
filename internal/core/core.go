@@ -410,10 +410,10 @@ func (c *Core) startWith(p *Pane, input, history string) {
 	p.Session, p.Screen = s, s.VT
 }
 
-// OpenTab opens a tab with one terminal.
+// OpenTab opens a tab with one terminal, in the home folder if cwd is empty.
 func (c *Core) OpenTab(cwd, input string) *Pane {
 	if cwd == "" {
-		cwd = c.cwd()
+		cwd = c.Home
 	}
 	p := c.newTerminal(cwd, input)
 	c.addTab(&Tab{ID: newID(), Root: leaf(p.ID), Focus: p.ID})
