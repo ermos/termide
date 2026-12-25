@@ -112,3 +112,17 @@ func TestMoveTab(t *testing.T) {
 	c.MoveTab(d, 9)
 	is(b, a2, a, d)
 }
+
+func TestNewTabFolder(t *testing.T) {
+	c := newCore(t)
+	c.Lock()
+	defer c.Unlock()
+	dir := t.TempDir()
+	c.OpenTab(dir, "")
+	if p := c.OpenSub("", ""); p.CWD != dir {
+		t.Errorf("sub tab in %s", p.CWD)
+	}
+	if p := c.OpenTab("", ""); p.CWD != c.Home {
+		t.Errorf("tab in %s", p.CWD)
+	}
+}
